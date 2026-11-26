@@ -14,6 +14,6 @@ make packages
 python3 tools/check_packages.py
 ```
 
-Native plugin and playback changes also need `make sim` and `make plugin-test`. The simulator checks the MIPS executable; use the appropriate real receiver for hardware/player claims. Keep unrelated changes out of a PR, describe the resulting behavior and list tests actually run. Repository-owner pushes follow the local Codex/Greptile review policy; CI confirms the committed change.
+Native plugin and playback changes also need `make sim` and `make plugin-test`. The simulator checks the MIPS executable; use the appropriate real receiver for hardware/player claims. Keep unrelated changes out of a PR, describe the resulting behavior and list tests actually run. CI confirms the committed change.
 
 The project is MIT licensed. Preserve third-party notices and the bundled Geist font license.

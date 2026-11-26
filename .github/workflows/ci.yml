@@ -38,7 +38,7 @@ jobs:
           curl --fail --silent --show-error --location https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
           echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz' | sha256sum -c -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
-          /tmp/gitleaks dir --redact .
+          /tmp/gitleaks dir --redact --verbose .
       - name: Shell syntax (dash, busybox ash)
         run: |
           for script in installer.sh packaging/buketmatik.init tools/ci/install-test.sh; do
@@ -93,6 +93,20 @@ jobs:
         run: |
           make icons ui-assets
           git diff --exit-code -- web/static/icon.svg web/static/icon-192.png web/static/icon-512.png plugin/BuketMatik/plugin.png plugin/BuketMatik/ui
+      # The reference copies: commit these when the artwork was changed on
+      # another architecture.
+      - name: Upload the ARM64 artwork
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artwork-arm64
+          path: |
+            web/static/icon.svg
+            web/static/icon-192.png
+            web/static/icon-512.png
+            plugin/BuketMatik/plugin.png
+            plugin/BuketMatik/ui
+          retention-days: 7
 
   simulator:
     name: MIPS simulator and Python 2.7/3 integration
@@ -108,9 +122,11 @@ jobs:
           check-latest: true
       - run: make sim
       - name: Wait for the emulated service
+        # Asked from inside the receiver: from the runner the service wants
+        # the web password, like from any other device in the network.
         run: |
           for _ in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8088/api/state > /dev/null; then exit 0; fi
+            if docker exec buketmatik-sim python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/api/state', timeout=5)" 2>/dev/null; then exit 0; fi
             sleep 2
           done
           docker logs buketmatik-sim

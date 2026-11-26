@@ -123,6 +123,7 @@ sim: ipk-mipsel
 		-v buketmatik-sim-picon:/usr/share/enigma2/picon \
 		-v $(CURDIR)/dev:/media/dev:ro buketmatik-sim
 	@echo "BuketMatik: http://localhost:8088   TV: http://localhost:8090"
+	@echo "Web password (user admin): docker exec buketmatik-sim cat /etc/buketmatik/web-password"
 
 sim-logs:
 	docker logs -f buketmatik-sim
@@ -142,9 +143,11 @@ plugin-unit:
 	cd tools/plugin-harness && for t in $(PLUGIN_UNIT_TESTS); do PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$t || exit 1; done
 
 ## plugin-test: Python 3 and 2.7 unit/API tests against the running `make sim`
+# Both run in the simulator's network, like the plugin on a receiver: the
+# service asks every other device for the web password.
 plugin-test: plugin-unit
 	mkdir -p dist
-	python3 tools/plugin-harness/catalog_integration.py
-	python3 tools/plugin-harness/run.py dist/plugin-preview.html
+	docker run --rm --network container:buketmatik-sim -v "$(CURDIR)":/src:ro -v "$(CURDIR)/dist":/src/dist -w /src/tools/plugin-harness \
+		-e PYTHONIOENCODING=utf-8 -e PYTHONDONTWRITEBYTECODE=1 python:3.14-slim sh -c 'python catalog_integration.py && python run.py /src/dist/plugin-preview.html'
 	docker run --rm --network container:buketmatik-sim -v "$(CURDIR)":/src:ro -w /src/tools/plugin-harness \
 		-e PYTHONIOENCODING=utf-8 -e PYTHONDONTWRITEBYTECODE=1 python:2.7-slim sh -c 'for t in $(PLUGIN_UNIT_TESTS) catalog_integration.py run.py; do python $$t || exit 1; done'

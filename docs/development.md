@@ -131,7 +131,7 @@ State is written atomically with file/directory synchronization and a previous-v
 
 ## Contributing
 
-Include the receiver model, image/build, Python version and BuketMatik version in a bug report. Describe how to reproduce the problem and attach redacted logs. Distinguish simulator results from real receiver checks. For changes, run the relevant checks and `make test`; native plugin changes also need `make sim` and `make plugin-test`. Before pushing a PR branch, follow the repository owner's local Codex and Greptile review requirements.
+Include the receiver model, image/build, Python version and BuketMatik version in a bug report. Describe how to reproduce the problem and attach redacted logs. Distinguish simulator results from real receiver checks. For changes, run the relevant checks and `make test`; native plugin changes also need `make sim` and `make plugin-test`.
 
 ## CI and releases
 
