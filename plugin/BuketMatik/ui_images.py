@@ -17,9 +17,11 @@ from twisted.internet import threads
 
 try:
     from . import ui_api, ui_trace
+    from .timers import connect as connect_timer
     from .ui_models import PixmapCache
 except (ImportError, ValueError):
     import ui_api
+    from timers import connect as connect_timer
     import ui_trace
     from ui_models import PixmapCache
 
@@ -67,9 +69,9 @@ class ImageLoader(object):
         self.quiet_until = 0
         self.held = False  # a decoded picture waits for the viewer to pause
         self.watchdog = eTimer()
-        self.watchdog.callback.append(self._decode_stuck)
+        self.watchdog_conn = connect_timer(self.watchdog, self._decode_stuck)
         self.resume_timer = eTimer()
-        self.resume_timer.callback.append(self._resume)
+        self.resume_timer_conn = connect_timer(self.resume_timer, self._resume)
         self._new_decoder()
 
     def busy(self, ms=QUIET_MS):
@@ -245,8 +247,9 @@ class ImageLoader(object):
             timer.stop()
             try:
                 timer.callback.remove(handler)
-            except ValueError:
+            except (AttributeError, ValueError):  # DreamOS: dropping the connection below disconnects
                 pass
+        self.watchdog_conn = self.resume_timer_conn = None
         self._drop_decoder()
         for req, path in self.decode_queue:
             _remove(path)

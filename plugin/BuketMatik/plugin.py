@@ -31,8 +31,10 @@ from Tools.LoadPixmap import LoadPixmap
 
 try:
     from .i18n import _, _n
+    from .timers import connect as connect_timer
 except (ImportError, ValueError):
     from i18n import _, _n
+    from timers import connect as connect_timer
 
 BASE = "http://127.0.0.1:8088"
 QR_PATH = "/tmp/buketmatik-qr.png"
@@ -217,7 +219,7 @@ class BuketMatikScreen(Screen):
         self.closed = False
         self.qr_url = None
         self.timer = eTimer()
-        self.timer.callback.append(self.poll)
+        self.timer_conn = connect_timer(self.timer, self.poll)
         self.onLayoutFinish.append(self.poll)
         self.onClose.append(self.cleanup)
 
@@ -373,6 +375,19 @@ def archive_session(reason, **kwargs):
     install_legacy_menu(reason, **kwargs)
 
 
+def reload_session(reason, **kwargs):
+    """Start of the Enigma2 session: reload the channel lists whenever the
+    service asks for it (images without OpenWebif, see reload_watch)."""
+    try:
+        from . import reload_watch
+    except (ImportError, ValueError):
+        import reload_watch
+    if reason == 0:
+        reload_watch.start()
+    else:
+        reload_watch.stop()
+
+
 def Plugins(**kwargs):
     description = _("Stalker catalog and IPTV control from your tablet")
     entries = [
@@ -387,4 +402,6 @@ def Plugins(**kwargs):
                                         where=where, fnc=archive))
     else:
         entries.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=archive_session))
+    # Last, so the entries before it keep their Hotkey numbers.
+    entries.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=reload_session))
     return entries

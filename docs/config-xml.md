@@ -9,6 +9,17 @@ BuketMatik can be set up from a file, like e2m3u2bouquet's `config.xml`. This is
 - Read at start and within 30 seconds after every change. The file is applied only when its content changes, so changes made later on the tablet stay until the file changes again.
 - A mistake (broken XML, unknown type, invalid MAC, …) changes nothing; the error is shown on the TV under Plugins → BuketMatik and in the web interface.
 
+## Load or save it in the web interface
+
+No file copying is needed: in the web interface, **Settings → Settings file** (or **Quick start** on the overview page):
+
+- **Load settings file** checks the file first. A usable file is kept as `/etc/buketmatik/config.xml` and applied at once: playlists are added or updated, refreshed and sent to the TV. A file with a mistake is refused with the reason, and nothing changes.
+- **Save current settings** downloads `buketmatik-config.xml` with this receiver's playlists (portals, Xtream accounts, playlist links, automatic bouquets) and settings. Load it on the next receiver to set it up the same way. Loading it again on the same receiver adds nothing twice: playlists with the same name are updated.
+
+The saved file contains MAC addresses and passwords: keep it private. Playlists uploaded as a file cannot travel in it; upload them again on the new receiver.
+
+The same is available to scripts: `POST /api/config` with the XML as the body, and `GET /api/config/export`.
+
 ## Global settings
 
 | Element | Values | Effect |

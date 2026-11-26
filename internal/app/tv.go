@@ -53,8 +53,8 @@ func (a *App) Apply(ctx context.Context) error {
 	err := enigma.WriteBouquets(a.cfg.E2Dir, player, bouquets, s.BouquetsOnTop)
 	if err != nil {
 		err = fmt.Errorf(i18n.T("Could not write the lists: %w"), err)
-	} else if w := a.webif(s); w.Enabled() {
-		err = w.ReloadBouquets(ctx)
+	} else if err = a.reloadLists(ctx, s); err != nil && !a.webif(s).Enabled() {
+		err = nil // no receiver to tell (development, tests): the files are written
 	}
 
 	a.mu.Lock()

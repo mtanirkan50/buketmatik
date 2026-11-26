@@ -202,5 +202,7 @@
   "Episode %s": "Bölüm %s",
 
   "ServiceApp is not installed, so the IPTV channels use the standard player (4097). Install enigma2-plugin-systemplugins-serviceapp and restart the receiver's interface.": "ServiceApp kurulu değil, bu yüzden IPTV kanalları standart oynatıcıyı (4097) kullanıyor. enigma2-plugin-systemplugins-serviceapp paketini kurup alıcının arayüzünü yeniden başlatın.",
-  "no guide link for the channels in the lists": "listelerdeki kanallar için yayın akışı bağlantısı yok"
+  "no guide link for the channels in the lists": "listelerdeki kanallar için yayın akışı bağlantısı yok",
+  "This receiver has no place for a settings file": "Bu alıcıda ayar dosyası için yer tanımlı değil",
+  "This is not a usable settings file: %w": "Bu dosya kullanılabilir bir ayar dosyası değil: %w"
 }

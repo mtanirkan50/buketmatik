@@ -480,8 +480,9 @@ def main():
         check_bounds(plugin.scale_skin(plugin.SKIN, width))
 
     descriptors = plugin.Plugins()
-    assert [d.where for d in descriptors] == ["pluginmenu", "extensionsmenu", "sessionstart"]
-    assert descriptors[-1].fnc is plugin.archive_session
+    assert [d.where for d in descriptors] == ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"]
+    assert descriptors[-2].fnc is plugin.archive_session
+    assert descriptors[-1].fnc is plugin.reload_session
 
     screen = plugin.BuketMatikScreen(session=None)
     screen.show()  # Enigma2 Session.execBegin calls Screen.show without arguments.

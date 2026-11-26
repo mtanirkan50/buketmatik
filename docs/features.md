@@ -91,13 +91,13 @@ Optional TMDB integration supplies localized descriptions, ratings, cast photogr
 
 ## Current limits
 
-- Application labels currently use Russian; this documentation is in English.
-- Receiver/image combinations beyond the documented Dreambox DM520 and Vu+ Uno 4K SE setups remain unverified.
+- The interface speaks English, Turkish and German, following the receiver's menu language or `<language>` in config.xml.
+- Packages exist for every opkg image and DreamOS on MIPS, ARMv7 and ARM64; hardware experience so far covers the Dreambox DM520, Vu+ Uno 4K SE and Vu+ Zero 4K. Other receiver/image combinations, DreamOS in particular, remain unverified.
 - Xtream/M3U movies and series, Xtream/Stalker archive integration, cross-source search and search history are planned.
 - Playback resume, watched tracking, automatic next episode and downloads are planned.
 - Manual EPG matching and `.xz` guides are not available.
 - There is no transcoding or media proxy. Containers, codecs, audio, subtitles and seeking depend on Enigma2 and the provider. DASH is unverified.
-- The web interface is intended for a trusted local network and has no login.
+- The web interface is intended for a trusted local network. Other devices log in as `admin` with the password from `/etc/buketmatik/web-password`.
 
 ## Archive from receiver bouquets
 

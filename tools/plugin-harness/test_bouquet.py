@@ -122,8 +122,9 @@ class BouquetTest(unittest.TestCase):
 
     def test_legacy_registration_preserves_the_existing_hotkey_entry_numbers(self):
         entries = plugin.Plugins()
-        self.assertEqual([p.where for p in entries], ["pluginmenu", "extensionsmenu", "sessionstart"])
-        self.assertIs(entries[-1].fnc, plugin.archive_session)
+        self.assertEqual([p.where for p in entries], ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"])
+        self.assertIs(entries[-2].fnc, plugin.archive_session)
+        self.assertIs(entries[-1].fnc, plugin.reload_session)
 
     def test_closing_loader_drops_a_late_answer(self):
         import ui_bouquet

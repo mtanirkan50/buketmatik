@@ -3,8 +3,10 @@ package enigma
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,35 +26,63 @@ type WebIf struct {
 func (w WebIf) Enabled() bool { return strings.TrimSpace(w.BaseURL) != "" }
 
 func (w WebIf) get(ctx context.Context, path string, q url.Values, timeout time.Duration, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	resp, err := w.do(ctx, path, q)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return apiMissing{err} // a web page instead of JSON: not OpenWebif
+		}
+		return err
+	}
+	return nil
+}
+
+// do sends one request; the caller closes the body of a 200 answer.
+func (w WebIf) do(ctx context.Context, path string, q url.Values) (*http.Response, error) {
 	if !w.Enabled() {
-		return i18n.Error("The OpenWebif address is not set in the settings")
+		return nil, i18n.Error("The OpenWebif address is not set in the settings")
 	}
 	u := strings.TrimRight(w.BaseURL, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if w.User != "" {
 		req.SetBasicAuth(w.User, w.Password)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf(i18n.T("No connection to the receiver: %w"), err)
+		return nil, fmt.Errorf(i18n.T("No connection to the receiver: %w"), err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return i18n.Error("OpenWebif requires a username and password — enter them in the settings")
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(i18n.T("OpenWebif answered: %s", resp.Status))
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, i18n.Error("OpenWebif requires a username and password — enter them in the settings")
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return nil, apiMissing{errors.New(i18n.T("OpenWebif answered: %s", resp.Status))}
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return nil, errors.New(i18n.T("OpenWebif answered: %s", resp.Status))
 }
+
+// apiMissing marks an answer showing that the web server on the receiver has
+// no such page: images with the classic Enigma2 WebInterface (DreamOS, older
+// images) only know the /web/ paths, not OpenWebif's /api/.
+type apiMissing struct{ err error }
+
+func (e apiMissing) Error() string { return e.err.Error() }
+func (e apiMissing) Unwrap() error { return e.err }
 
 type result struct {
 	Result  bool   `json:"result"`
@@ -69,13 +99,43 @@ func (r result) err(what string) error {
 	return fmt.Errorf("%s: %s", what, r.Message)
 }
 
-// ReloadBouquets makes Enigma2 re-read userbouquets without restarting.
+// ReloadBouquets makes Enigma2 re-read userbouquets without restarting:
+// through OpenWebif's /api/, or where that is missing through the /web/ path
+// of the classic WebInterface, which OpenWebif also answers.
 func (w WebIf) ReloadBouquets(ctx context.Context) error {
 	var r result
-	if err := w.get(ctx, "/api/servicelistreload", url.Values{"mode": {"2"}}, 30*time.Second, &r); err != nil {
+	err := w.get(ctx, "/api/servicelistreload", url.Values{"mode": {"2"}}, 30*time.Second, &r)
+	if errors.As(err, new(apiMissing)) {
+		return w.reloadWebInterface(ctx)
+	}
+	if err != nil {
 		return err
 	}
 	return r.err(i18n.T("The receiver did not reload the lists"))
+}
+
+// reloadWebInterface asks /web/servicelistreload?mode=2 (2 = the bouquets),
+// which answers <e2simplexmlresult><e2state>True</e2state>….
+func (w WebIf) reloadWebInterface(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := w.do(ctx, "/web/servicelistreload", url.Values{"mode": {"2"}})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var answer struct {
+		State string `xml:"e2state"`
+		Text  string `xml:"e2statetext"`
+	}
+	failed := i18n.T("The receiver did not reload the lists")
+	if err := xml.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer); err != nil {
+		return fmt.Errorf("%s: %w", failed, err)
+	}
+	if !strings.EqualFold(strings.TrimSpace(answer.State), "true") {
+		return result{Message: strings.TrimSpace(answer.Text)}.err(failed)
+	}
+	return nil
 }
 
 type NamedService struct {

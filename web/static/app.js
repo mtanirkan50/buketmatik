@@ -26,6 +26,12 @@ function h(tag, props, ...children) {
 }
 
 const ICONS = {
+  home: '<path d="M4 11l8-7 8 7v8.5a1.5 1.5 0 0 1-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 0 1 4 19.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  contrast: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  file: '<path d="M14 3.5H7a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3.5V8h4.5"/>',
   tv: '<rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -448,7 +454,7 @@ function emptyState(title, text, action) {
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
-  return parts.length ? parts : ['channels'];
+  return parts.length ? parts : ['home'];
 }
 function go(...parts) { location.hash = '#/' + parts.map(encodeURIComponent).join('/'); }
 
@@ -465,6 +471,7 @@ async function render() {
   let el;
   try {
     switch (tab) {
+      case 'home': el = await viewHome(); break;
       case 'lists': el = rest[0] === 'receiver' ? await receiver.detail(rest[1]) : rest[0] ? viewBouquet(rest[0]) : await viewBouquets(); break;
       case 'sources': el = viewSources(); break;
       case 'settings': el = rest[0] === 'tmdb' ? await viewTMDBMatch() : viewSettings(); break;
@@ -1221,6 +1228,7 @@ function viewSettings() {
 
   return h('section', {},
     h('div', { class: 'view-head' }, h('h1', {}, t('Settings'))),
+    settingsFileCard(),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Playback')),
       h('div', { class: 'field' }, h('label', {}, t('Player on the receiver')),
@@ -1603,8 +1611,123 @@ for (const a of document.querySelectorAll('.nav a')) a.prepend(icon(a.dataset.ic
 window.addEventListener('hashchange', () => { closeChannelMenu(); ui.q = ''; window.scrollTo(0, 0); render(); });
 
 // index.html carries the English text; translate it once the language is known.
+// ---------------------------------------------------------------- theme
+
+// Follows the device unless chosen here; the choice stays in this browser.
+const THEMES = ['auto', 'light', 'dark'];
+function applyTheme(mode) {
+  if (mode === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = mode;
+  const btn = $('#theme-toggle');
+  if (!btn) return;
+  const label = { auto: t('Theme: automatic'), light: t('Theme: light'), dark: t('Theme: dark') }[mode];
+  btn.replaceChildren(icon({ auto: 'contrast', light: 'sun', dark: 'moon' }[mode]));
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+}
+function initTheme() {
+  let mode = THEMES.includes(store.get('theme')) ? store.get('theme') : 'auto';
+  applyTheme(mode);
+  $('#theme-toggle')?.addEventListener('click', () => {
+    mode = THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
+    store.set('theme', mode);
+    applyTheme(mode);
+  });
+}
+
+// ---------------------------------------------------------------- overview
+
+function tile(iconName, label, value, sub, tone, onclick) {
+  return h(onclick ? 'button' : 'div', { class: `card tile ${tone || ''}`, type: onclick ? 'button' : null, onclick },
+    h('div', { class: 'tile-icon' }, icon(iconName)),
+    h('div', { class: 'tile-body' },
+      h('div', { class: 'tile-label' }, label),
+      h('div', { class: 'tile-value' }, value),
+      sub && h('div', { class: 'tile-sub' }, sub)));
+}
+
+// The summary is the same one the TV plugin shows; its texts and problems
+// (playlist errors, expiring subscriptions, the player, send to TV) come
+// from the receiver already worded.
+async function viewHome() {
+  const sum = await api.get('/api/summary').catch(() => null) || {};
+  const problems = sum.problems || [];
+  const st = S.settings.serviceType;
+  const player = st === 4097 ? 'GStreamer' : st === 5002 ? 'exteplayer3' : 'ServiceApp GStreamer';
+  const playerMissing = st !== 4097 && !S.serviceAppInstalled;
+  const refreshAll = async (btn) => {
+    btn.disabled = true;
+    try { await api.post('/api/refresh-all'); toast(t('Refreshing playlists…')); } catch (e) { fail(e); }
+    btn.disabled = false;
+    refreshState().catch(() => {});
+  };
+  const empty = S.sources.length === 0;
+  return h('section', { class: 'home' },
+    h('div', { class: 'hero card' },
+      h('div', { class: 'hero-text' },
+        h('h1', {}, t('Overview')),
+        h('p', { class: 'hint' }, empty
+          ? t('Add a playlist or load a settings file to get started.')
+          : t('{lists} with {channels} on the receiver.', { lists: tn(S.bouquets.length, '{n} list', '{n} lists'), channels: channelsWord(sum.channels || 0) }))),
+      // Send to TV is in the bar at the bottom whenever there is something to send.
+      !empty && h('div', { class: 'actions' },
+        h('button', { class: 'btn', disabled: !!sum.refreshing, onclick: (ev) => refreshAll(ev.currentTarget) }, icon('refresh'), t('Refresh playlists')))),
+    problems.length
+      ? h('div', { class: 'card notice warn', role: 'status' },
+        h('div', { class: 'notice-head' }, icon('alert'), h('strong', {}, t('Needs attention'))),
+        h('ul', {}, problems.map((p) => h('li', {}, p))))
+      : !empty && h('div', { class: 'card notice ok', role: 'status' }, icon('check'), h('span', {}, t('Everything looks fine.'))),
+    h('div', { class: 'tiles' },
+      tile('link', t('Playlists'), String(S.sources.length),
+        sum.subscription || (sum.lastRefreshText ? t('Updated {when}', { when: sum.lastRefreshText }) : t('None yet')), '', () => go('sources')),
+      tile('list', t('My lists'), String(S.bouquets.length), channelsWord(sum.channels || 0), '', () => go('lists')),
+      tile('tv', t('On the TV'), S.dirty ? t('Changes are waiting') : sum.lastApplyText ? t('Up to date') : t('Not sent yet'),
+        sum.lastApplyText ? t('Sent {when}', { when: sum.lastApplyText }) : '', S.dirty || sum.lastApplyError ? 'warn' : sum.lastApplyText ? 'ok' : ''),
+      tile('pulse', t('Programme guide'), S.epg && S.epg.wanted ? `${S.epg.matched} / ${S.epg.wanted}` : '—', sum.epgText || '', '', () => go('settings')),
+      tile('play', t('Player'), player, `${st}${playerMissing ? ` · ${t('falls back to 4097')}` : ''}`, playerMissing ? 'warn' : '', () => go('settings'))),
+    h('div', { class: 'card section-card' },
+      h('h2', {}, t('Quick start')),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist')),
+        h('button', { class: 'btn', onclick: () => pickSettingsFile() }, icon('upload'), t('Load settings file')),
+        !empty && h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Save current settings')))));
+}
+
+// ---------------------------------------------------------------- settings file
+
+// The same file as /etc/buketmatik/config.xml: loaded here it is kept and
+// applied at once, and any receiver's setup can be saved as one.
+function pickSettingsFile() {
+  const input = h('input', { type: 'file', accept: '.xml,application/xml,text/xml' });
+  input.hidden = true;
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    try {
+      const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body: await file.text() });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.error) || t('Error {status}', { status: res.status }));
+      toast(t('Settings loaded: the playlists are refreshed and sent to the TV.'));
+      await refreshState();
+    } catch (e) { fail(e); }
+  });
+  document.body.append(input);
+  input.click();
+}
+
+function settingsFileCard() {
+  return h('div', { class: 'card section-card' },
+    h('h2', {}, t('Settings file')),
+    h('p', { class: 'hint' }, t('One file sets up playlists, automatic lists, the player and the language. Save this receiver’s setup and load it on the next receiver.')),
+    h('p', { class: 'hint warn-text' }, t('The file contains MAC addresses and passwords: keep it private.')),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn btn-primary', onclick: () => pickSettingsFile() }, icon('upload'), t('Load settings file')),
+      h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Save current settings'))));
+}
+
 function translatePage() {
-  const tabs = { channels: t('Channels'), lists: t('My lists'), sources: t('Playlists'), settings: t('Settings') };
+  const tabs = { home: t('Overview'), channels: t('Channels'), lists: t('My lists'), sources: t('Playlists'), settings: t('Settings') };
   for (const a of document.querySelectorAll('.nav a')) {
     if (tabs[a.dataset.tab]) a.replaceChildren(icon(a.dataset.icon), tabs[a.dataset.tab]);
   }
@@ -1615,6 +1738,7 @@ function translatePage() {
 (async function boot() {
   await loadLanguage();
   translatePage();
+  initTheme();
   try {
     await refreshState(false);
   } catch (e) {

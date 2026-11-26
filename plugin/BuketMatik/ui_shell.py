@@ -21,6 +21,7 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_library, ui_theme as T, ui_trace
+    from .timers import connect as connect_timer
     from .i18n import N_, _
     from .ui_images import ImageLoader
     from .ui_models import EDGE_LEFT, MOVED, ListModel
@@ -29,6 +30,7 @@ try:
     from .catalog_state import playback_url, service_type
 except (ImportError, ValueError):
     import ui_api
+    from timers import connect as connect_timer
     import ui_library
     import ui_theme as T
     import ui_trace
@@ -216,18 +218,18 @@ class Shell(Screen):
 
         self.icons = {}
         self.image_timer = eTimer()
-        self.image_timer.callback.append(self.request_images)
+        self.image_timer_conn = connect_timer(self.image_timer, self.request_images)
         self.settle_timer = eTimer()
-        self.settle_timer.callback.append(self.settled)
+        self.settle_timer_conn = connect_timer(self.settle_timer, self.settled)
         self.lag_timer = eTimer()
-        self.lag_timer.callback.append(self.heartbeat)
+        self.lag_timer_conn = connect_timer(self.lag_timer, self.heartbeat)
         self.guides = OrderedDict()  # channel key -> (time, programme answer)
         self.guide_pending = None
         self.now_pending = False
         self.guide_timer = eTimer()
-        self.guide_timer.callback.append(self.request_guide)
+        self.guide_timer_conn = connect_timer(self.guide_timer, self.request_guide)
         self.minute_timer = eTimer()
-        self.minute_timer.callback.append(self.minute)
+        self.minute_timer_conn = connect_timer(self.minute_timer, self.minute)
         self["actions"] = self.action_map()
         self.onLayoutFinish.append(self.start)
         self.onClose.append(self.cleanup)
@@ -1121,12 +1123,9 @@ class Shell(Screen):
 
     def show_toast(self, text, hint=""):
         self.show_message(text, hint)
-        self.toast_timer = getattr(self, "toast_timer", None) or eTimer()
-        try:
-            self.toast_timer.callback.remove(self.end_toast)
-        except ValueError:
-            pass
-        self.toast_timer.callback.append(self.end_toast)
+        if getattr(self, "toast_timer", None) is None:
+            self.toast_timer = eTimer()
+            self.toast_timer_conn = connect_timer(self.toast_timer, self.end_toast)
         self.toast_timer.start(2500, True)
 
     def end_toast(self):

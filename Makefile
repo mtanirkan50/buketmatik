@@ -1,18 +1,27 @@
-VERSION ?= 0.11.2
-HOST    ?= dm520.fritz.box
+VERSION ?= 1.0.0
+# make deploy HOST=192.168.1.45 CPU=armv7
+HOST    ?=
+CPU     ?= mipsel
 # Old Dreambox images ship an old Dropbear that only speaks ssh-rsa.
 SSH_OPTS ?= -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o StrictHostKeyChecking=accept-new
+SHA256SUM ?= sha256sum
 
 LDFLAGS := -s -w -X main.version=$(VERSION)
-BOX_ENV := GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0
-IPK     := dist/buketmatik_$(VERSION)_all.ipk
-VU_BOX_ENV := GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0
-VU_BINARY  := dist/vuuno4kse/buketmatik
-VU_IPK     := dist/buketmatik_$(VERSION)_vuuno4kse.ipk
-VUZ_BINARY := dist/vuzero4k/buketmatik
-VUZ_IPK    := dist/buketmatik_$(VERSION)_vuzero4k.ipk
 
-.PHONY: dev test web-test box ipk box-vuuno4kse ipk-vuuno4kse box-vuzero4k ipk-vuzero4k deploy logs icons ui-assets clean sim sim-logs sim-stop sim-reset docs plugin-unit plugin-test
+# One static executable per CPU family; every image of that CPU runs it.
+# mipsel is soft-float, so it runs with and without an FPU. Old MIPS kernels
+# (Linux 3.4) need Go 1.26.8 or newer.
+MIPSEL_ENV  := GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0
+ARMV7_ENV   := GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0
+AARCH64_ENV := GOOS=linux GOARCH=arm64 CGO_ENABLED=0
+
+# Release assets: stable names, so .../releases/latest/download/<name> works.
+PACKAGES := dist/buketmatik_mipsel.ipk dist/buketmatik_armv7.ipk dist/buketmatik_aarch64.ipk \
+            dist/buketmatik_mipsel.deb dist/buketmatik_armhf.deb dist/buketmatik_arm64.deb
+
+.PHONY: dev test web-test binaries bin-mipsel bin-armv7 bin-aarch64 packages ipk deb \
+        ipk-mipsel ipk-armv7 ipk-aarch64 deb-mipsel deb-armhf deb-arm64 release \
+        deploy logs icons ui-assets clean sim sim-logs sim-stop sim-reset plugin-unit plugin-test
 
 ## dev: run locally against a fake receiver in ./dev (no OpenWebif)
 dev:
@@ -30,40 +39,64 @@ web-test:
 	go build -o dist/web-test/buketmatik ./cmd/buketmatik
 	BUKETMATIK_WEB_BINARY=dist/web-test/buketmatik node --test web/responsive.test.mjs
 
-## box: cross-compile for the DM520 (Broadcom MIPS, little endian)
-box:
-	mkdir -p dist
-	$(BOX_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o dist/buketmatik ./cmd/buketmatik
+## binaries: the static receiver executables in dist/<cpu>/buketmatik
+binaries: bin-mipsel bin-armv7 bin-aarch64
 
-## ipk: installable package for opkg / the image's "install local extension"
-ipk: box
-	go run ./tools/mkipk -version $(VERSION) -binary dist/buketmatik -out $(IPK)
+bin-mipsel:
+	mkdir -p dist/mipsel
+	$(MIPSEL_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o dist/mipsel/buketmatik ./cmd/buketmatik
 
-## box-vuuno4kse: cross-compile for Vu+ Uno 4K SE (32-bit ARMv7, openATV 7.5)
-box-vuuno4kse:
-	mkdir -p $(dir $(VU_BINARY))
-	$(VU_BOX_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o $(VU_BINARY) ./cmd/buketmatik
+bin-armv7:
+	mkdir -p dist/armv7
+	$(ARMV7_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o dist/armv7/buketmatik ./cmd/buketmatik
 
-## ipk-vuuno4kse: separate ARMv7 package; never overwrites the DM520 build
-ipk-vuuno4kse: box-vuuno4kse
-	go run ./tools/mkipk -version $(VERSION) -arch vuuno4kse -binary $(VU_BINARY) -out $(VU_IPK)
+bin-aarch64:
+	mkdir -p dist/aarch64
+	$(AARCH64_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o dist/aarch64/buketmatik ./cmd/buketmatik
 
-## box-vuzero4k: cross-compile for Vu+ Zero 4K (BCM72604, 32-bit ARMv7, openATV 8)
-box-vuzero4k:
-	mkdir -p $(dir $(VUZ_BINARY))
-	$(VU_BOX_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o $(VUZ_BINARY) ./cmd/buketmatik
+## packages: all six packages in dist/
+packages: ipk deb
 
-## ipk-vuzero4k: separate ARMv7 package; opkg on the Zero 4K only accepts its own architecture
-ipk-vuzero4k: box-vuzero4k
-	go run ./tools/mkipk -version $(VERSION) -arch vuzero4k -binary $(VUZ_BINARY) -out $(VUZ_IPK)
+## ipk: opkg packages (OpenATV, OpenPLi, VTi, OpenViX, OpenBH, Egami, PurE2, OpenHDF, …)
+ipk: ipk-mipsel ipk-armv7 ipk-aarch64
 
-## deploy: copy the package to the receiver over SSH and install it
-deploy: ipk
-	scp -O $(SSH_OPTS) $(IPK) root@$(HOST):/tmp/buketmatik.ipk
+ipk-mipsel: bin-mipsel
+	go run ./tools/mkipk -format ipk -cpu mipsel -version $(VERSION) -binary dist/mipsel/buketmatik -out dist/buketmatik_mipsel.ipk
+
+ipk-armv7: bin-armv7
+	go run ./tools/mkipk -format ipk -cpu armv7 -version $(VERSION) -binary dist/armv7/buketmatik -out dist/buketmatik_armv7.ipk
+
+ipk-aarch64: bin-aarch64
+	go run ./tools/mkipk -format ipk -cpu aarch64 -version $(VERSION) -binary dist/aarch64/buketmatik -out dist/buketmatik_aarch64.ipk
+
+## deb: Debian packages for Dreambox DreamOS (systemd)
+deb: deb-mipsel deb-armhf deb-arm64
+
+deb-mipsel: bin-mipsel
+	go run ./tools/mkipk -format deb -cpu mipsel -version $(VERSION) -binary dist/mipsel/buketmatik -out dist/buketmatik_mipsel.deb
+
+deb-armhf: bin-armv7
+	go run ./tools/mkipk -format deb -cpu armv7 -version $(VERSION) -binary dist/armv7/buketmatik -out dist/buketmatik_armhf.deb
+
+deb-arm64: bin-aarch64
+	go run ./tools/mkipk -format deb -cpu aarch64 -version $(VERSION) -binary dist/aarch64/buketmatik -out dist/buketmatik_arm64.deb
+
+## release: dist/release/ with the six packages, installer.sh and SHA256SUMS
+release: packages
+	rm -rf dist/release
+	mkdir -p dist/release
+	cp $(PACKAGES) installer.sh dist/release/
+	cd dist/release && $(SHA256SUM) $(notdir $(PACKAGES)) installer.sh > SHA256SUMS
+
+## deploy: copy the opkg package for CPU to the receiver over SSH and install it
+deploy: ipk-$(CPU)
+	@test -n "$(HOST)" || { echo "usage: make deploy HOST=<receiver address> [CPU=mipsel|armv7|aarch64]"; exit 1; }
+	scp -O $(SSH_OPTS) dist/buketmatik_$(CPU).ipk root@$(HOST):/tmp/buketmatik.ipk
 	ssh $(SSH_OPTS) root@$(HOST) 'opkg install --force-reinstall /tmp/buketmatik.ipk && rm /tmp/buketmatik.ipk'
 	@echo "Ready: http://$(HOST):8088"
 
 logs:
+	@test -n "$(HOST)" || { echo "usage: make logs HOST=<receiver address>"; exit 1; }
 	ssh $(SSH_OPTS) root@$(HOST) 'tail -n 100 /tmp/buketmatik.log'
 
 icons:
@@ -79,10 +112,10 @@ clean:
 ## sim: virtual Dreambox in Docker — real mipsel binary under QEMU + fake Enigma2
 SIM_ARCH := $(shell docker version -f '{{.Server.Arch}}' 2>/dev/null || echo arm64)
 
-sim: ipk
+sim: ipk-mipsel
 	mkdir -p dev
 	GOOS=linux GOARCH=$(SIM_ARCH) CGO_ENABLED=0 go build -o dist/fakebox ./tools/fakebox
-	cp $(IPK) dist/buketmatik.ipk
+	cp dist/buketmatik_mipsel.ipk dist/buketmatik.ipk
 	docker build -f sim/Dockerfile -t buketmatik-sim .
 	docker rm -f buketmatik-sim >/dev/null 2>&1 || true
 	docker run -d --name buketmatik-sim -p 8088:8088 -p 8090:8090 \
@@ -101,13 +134,12 @@ sim-stop:
 sim-reset: sim-stop
 	docker volume rm buketmatik-sim-data buketmatik-sim-e2 buketmatik-sim-epg buketmatik-sim-picon
 
-## plugin-unit: Python 3 tests without a running simulator
+PLUGIN_UNIT_TESTS := test_lifecycle.py test_catalog.py test_ui_models.py test_shell.py test_bouquet.py test_reload.py test_i18n.py
+
+## plugin-unit: Python tests without a running simulator (PYTHON=python2.7 for the old images)
+PYTHON ?= python3
 plugin-unit:
-	python3 tools/plugin-harness/test_lifecycle.py
-	python3 tools/plugin-harness/test_catalog.py
-	python3 tools/plugin-harness/test_ui_models.py
-	python3 tools/plugin-harness/test_shell.py
-	python3 tools/plugin-harness/test_bouquet.py
+	cd tools/plugin-harness && for t in $(PLUGIN_UNIT_TESTS); do PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$t || exit 1; done
 
 ## plugin-test: Python 3 and 2.7 unit/API tests against the running `make sim`
 plugin-test: plugin-unit
@@ -115,13 +147,4 @@ plugin-test: plugin-unit
 	python3 tools/plugin-harness/catalog_integration.py
 	python3 tools/plugin-harness/run.py dist/plugin-preview.html
 	docker run --rm --network container:buketmatik-sim -v "$(CURDIR)":/src:ro -w /src/tools/plugin-harness \
-		-e PYTHONIOENCODING=utf-8 python:2.7-slim sh -c 'python test_lifecycle.py && python test_catalog.py && python test_ui_models.py && python test_shell.py && python test_bouquet.py && python catalog_integration.py && python run.py'
-
-## docs: printable PDF of the installation guide (needs Google Chrome)
-CHROME ?= /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-
-docs:
-	@profile=$$(mktemp -d); trap 'rm -rf "$$profile"' EXIT; \
-	"$(CHROME)" --headless=new --disable-gpu --user-data-dir="$$profile" --no-pdf-header-footer \
-		--print-to-pdf="$(CURDIR)/docs/BuketMatik-install-Windows.pdf" "file://$(CURDIR)/docs/install-windows.html"
-	@echo "docs/BuketMatik-install-Windows.pdf"
+		-e PYTHONIOENCODING=utf-8 -e PYTHONDONTWRITEBYTECODE=1 python:2.7-slim sh -c 'for t in $(PLUGIN_UNIT_TESTS) catalog_integration.py run.py; do python $$t || exit 1; done'

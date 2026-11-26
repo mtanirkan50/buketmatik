@@ -1,128 +1,160 @@
 <h1 align="center">
-  <img src="web/static/icon-192.png" width="88" height="88" alt="BuketMatik">
+  <img src="web/static/icon-192.png" width="88" height="88" alt=""><br>
+  BuketMatik
 </h1>
 
 <p align="center">
-  IPTV for your Enigma2 receiver.
+  IPTV playlists, Xtream accounts and Stalker portals as Enigma2 bouquets — set up from your phone, tablet or computer.
 </p>
 
 <p align="center">
-  <a href="https://github.com/mtanirkan50/buketmatik/releases"><img src="https://img.shields.io/badge/releases-downloads-0284c7?style=flat-square" alt="GitHub Releases"></a>
-  <a href="https://github.com/mtanirkan50/buketmatik/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-workflows-38445b?style=flat-square" alt="CI workflows"></a>
+  <a href="https://github.com/mtanirkan50/buketmatik/releases/latest"><img src="https://img.shields.io/github/v/release/mtanirkan50/buketmatik?style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/mtanirkan50/buketmatik/actions/workflows/ci.yml"><img src="https://github.com/mtanirkan50/buketmatik/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-38445b?style=flat-square" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/platform-Enigma2-38445b?style=flat-square" alt="Platform: Enigma2">
-  <img src="https://img.shields.io/badge/tested-Dreambox_%2B_Vu%2B-38445b?style=flat-square" alt="Tested on Dreambox and Vu+">
+  <img src="https://img.shields.io/badge/Enigma2-opkg%20%7C%20DreamOS-38445b?style=flat-square" alt="Enigma2: opkg images and DreamOS">
 </p>
 
 <p align="center">
-  <a href="docs/installation.md">Installation</a> ·
-  <a href="docs/screenshots.md">Screenshot gallery</a> ·
-  <a href="docs/features.md">Features &amp; remote control</a> ·
-  <a href="docs/development.md">Development</a>
+  <a href="#install">Install</a> ·
+  <a href="docs/installation.md">Installation guide</a> ·
+  <a href="docs/config-xml.md">config.xml</a> ·
+  <a href="docs/features.md">Features</a> ·
+  <a href="docs/development.md">Development</a> ·
+  <a href="#türkçe">Türkçe</a>
 </p>
 
-[![BuketMatik Live TV: channel list with favorites, current programmes and an EPG panel on the right](docs/screenshots/live-tv.png)](docs/screenshots.md#live-tv)
+## What it does
 
-BuketMatik lets you organize IPTV channels on your tablet and watch them on your Enigma2 receiver. Add an **M3U playlist, Xtream Codes account or Stalker/Ministra portal**, choose your channels, and send them to the TV. They appear in the usual channel list alongside your satellite channels.
+BuketMatik runs on the receiver itself. It has two parts:
 
-On the TV, use your remote to see what's on, check the programme guide, or open your favorites. If your Stalker portal includes films and series, you can browse those too, with posters, descriptions, seasons and episodes.
+- **A small service** (`/usr/bin/buketmatik`, one static program) with a **web interface on port 8088**. Add an **M3U playlist** (link or file), an **Xtream Codes account** or a **Stalker/Ministra portal**, pick channels or whole groups, and press **Send to TV**. The channels appear as ordinary **Enigma2 bouquets** next to your satellite channels — no GUI restart. Playlists and programme guides (XMLTV, Xtream, Stalker) are refreshed every night; the guide goes to the receiver's EPG through EPGImport, channel logos become picons.
+- **An Enigma2 plugin** (Python 2.7 and 3) with the address, a QR code and the web password on the TV, a TV catalog for Stalker films and series, a programme guide and M3U catch-up.
 
-- Arrange channels and bouquets from your tablet, phone or computer.
-- Keep favorite channels, films and series together, and find recently opened items.
-- Add XMLTV guides and channel logos, or watch available M3U catch-up programmes.
-- Edit receiver bouquets with drafts, copies and undo before saving to the TV.
+Stalker channels in bouquets point to a local resolver (`http://127.0.0.1:8088/stalker/…`) that fetches a fresh stream link from the portal each time you zap. The whole setup can also come from a file: [`/etc/buketmatik/config.xml`](docs/config-xml.md).
 
-[Features and remote controls →](docs/features.md)
+## Supported receivers
 
-<p align="center">
-  <a href="docs/screenshots/movies.png"><img src="docs/screenshots/movies.png" width="49%" alt="Movies catalog with the category list and poster grid"></a>
-  <a href="docs/screenshots/movie-details.png"><img src="docs/screenshots/movie-details.png" width="49%" alt="Movie details with description and playback controls"></a>
-</p>
+One package per CPU family; each contains a static program, so it does not depend on the image's libraries.
 
-[More screenshots →](docs/screenshots.md)
-
-## Installation
-
-**0.11.2** is the recommended version for the receivers below. It includes the TV catalog, catch-up and startup fixes missing from the older 0.6.0 release. You can also [build it from source](docs/development.md).
-
-1. **Choose the package for your receiver** from [GitHub Releases](https://github.com/mtanirkan50/buketmatik/releases/tag/v0.11.2):
-
-   | Receiver / tested image | Package |
-   | --- | --- |
-   | **Dreambox DM520** / OpenHDF 6.4 build 137 | `buketmatik_0.11.2_all.ipk` · MIPS little-endian |
-   | **Vu+ Uno 4K SE** / openATV 7.5 | `buketmatik_0.11.2_vuuno4kse.ipk` · ARMv7 |
-
-2. **Install the matching IPK** from a FAT32 USB drive through **Menu → Setup → Software management → Install local extension**, then accept the GUI restart. [SSH installation and checksums →](docs/installation.md#install-the-package)
-3. **Open** `http://<receiver-address>:8088` on your tablet, or scan the QR code in **Menu → Plugins → BuketMatik → Settings**.
-4. **Add a source**, choose channels or groups, and select **Send to TV**. The TV catalog can browse your source independently of bouquet selection.
-
-The app currently uses Russian labels; the previews above use English.
-
-**[Full setup and troubleshooting](docs/installation.md)** · **[Windows walkthrough (PDF)](docs/BuketMatik-install-Windows.pdf)** · **[Vu+ installation](docs/installation.md#vu-uno-4k-se--openatv-75)**
-
-<details>
-<summary><strong>Receiver compatibility and requirements</strong></summary>
-
-| Component | Current support |
-| --- | --- |
-| Dreambox DM520 | Tested on OpenHDF 6.4 build 137, Linux 3.4, Python 2.7.15 |
-| Vu+ Uno 4K SE | Tested by the maintainer on openATV 7.5; separate ARMv7 package |
-| TV layouts | Full HD 1920×1080 on DM520; HD 1280×720 on the maintainer's Vu+ setup |
-| Other receivers/images | Unverified, including other MIPS/ARM/ARM64 receivers and stock DreamOS |
-| Receiver integration | OpenWebif for controls; EPGImport for the native channel-list/infobar guide |
-| Web interface | Tablet, phone or desktop browser on the receiver's trusted home network |
-
-The `_all.ipk` is the legacy DM520 package name: it contains a **MIPS little-endian, soft-float** executable. It is not a universal package. The Vu+ package contains a **32-bit ARMv7** executable. Do not interchange them. Both share the Python plugin and HD/Full HD artwork; the harness covers Python 2.7 and 3.
-
-Tested image versions are compatibility baselines; you do not need to reflash a working receiver merely to match them. Playback depends on the receiver, image and provider. The DM520's [manufacturer specification](https://dreambox.de/download/Dreambox_DM520_QuickGuide_122016.pdf) lists HEVC up to Full HD. See the [roadmap](ROADMAP.md) for remaining audio, seeking and physical-remote checks.
-
-</details>
-
-<details>
-<summary><strong>Which sources support movies and catch-up?</strong></summary>
-
-| Source | Live TV | Movies / series | Catch-up |
+| Image | Package manager | Receivers (CPU) | Package |
 | --- | --- | --- | --- |
-| M3U URL / file | Yes | Planned | Supported M3U archive attributes |
-| Xtream account | Yes | Planned | Planned |
-| Stalker / Ministra | Yes | Yes | Planned |
+| OpenATV, OpenPLi, VTi, OpenViX, OpenBH, Egami, PurE2, OpenHDF and other OE images (Python 2.7 or 3) | opkg | MIPS: Dreambox DM520/DM800 SE V2/DM7020 HD…, Vu+ Solo2/Duo2/Zero…, older Gigablue/Xtrend… | `buketmatik_mipsel.ipk` |
+| | | 32-bit ARM: Vu+ 4K models (Zero 4K, Uno 4K SE, Duo 4K…), Dreambox DM900/DM920 with an OE image, HiSilicon boxes… | `buketmatik_armv7.ipk` |
+| | | 64-bit ARM images | `buketmatik_aarch64.ipk` |
+| Dreambox **DreamOS** (systemd) | dpkg / apt | DM520/DM525/DM820/DM7080 (mipsel) | `buketmatik_mipsel.deb` |
+| | | DM900/DM920 (armhf) | `buketmatik_armhf.deb` |
+| | | Dreambox One/Two (arm64) | `buketmatik_arm64.deb` |
 
-M3U archive URL modes include `shift`, `append`, `default`, `flussonic` and `xc`. Provider retention and actual recording availability vary. Resume, watched flags, automatic next episode, downloads and cross-source search are planned. BuketMatik does not transcode media.
+The [installer](#install) picks the right file by itself. The MIPS program is built soft-float, so it runs on receivers with and without an FPU; the 32-bit ARM package also runs on 64-bit ARM kernels. The receiver needs Linux 3.2 or newer (Go's minimum), which every current image has.
 
-To open catch-up from receiver bouquets, select a channel and choose **Menu → BuketMatik Archive** (shown as **Архив BuketMatik** in the current interface). The optional EPG-button shortcut is also included. [Catch-up setup →](docs/installation.md#catch-up-from-receiver-channel-lists)
+**Hardware so far:** earlier builds (as Dreaminator and BuketMatik) ran on a Dreambox DM520 (OpenHDF 6.4), a Vu+ Uno 4K SE (openATV 7.5) and a Vu+ Zero 4K (openATV, VTi). Every release is checked in CI: the three programs start under QEMU, the ARM64 `.deb` is installed, run, restarted and removed with dpkg and systemd, and the opkg package scripts run under busybox `sh`. The other receivers and images — DreamOS in particular — are expected to work but are not verified on hardware yet; reports are welcome.
 
-</details>
+**Recommended on the receiver:** OpenWebif (reloads the lists; without it the plugin does it), **EPGImport** for the programme guide in the channel list, **ServiceApp** for the `5001`/`5002` players. On opkg images the package recommends ServiceApp and EPGImport, so opkg installs them from the image's feed when it has them; otherwise it only prints a notice and BuketMatik uses the standard `4097` player.
 
-<details>
-<summary><strong>Where are settings stored, and how does the TV integration work?</strong></summary>
+## Install
 
-The Go service serves the web interface and JSON API. The Python plugin renders native TV screens and hands streams to Enigma2's player. OpenWebif handles bouquet reloads and tuning; EPGImport loads filtered programmes. Stalker streams use fresh resolved links, and media goes directly to the player.
-
-Settings and caches live in `/etc/buketmatik/`. The receiver-bouquet editor saves only when explicitly requested. The web interface has no login: keep port 8088 on your trusted home network.
-
-[Architecture, file paths and simulator →](docs/development.md)
-
-</details>
-
-## Development
-
-Use **Go 1.26.10+**. Build packages with `make ipk` (Dreambox) or `make ipk-vuuno4kse` (Vu+).
+Log in to the receiver as root (SSH or Telnet, e.g. with PuTTY) and run:
 
 ```sh
-make dev          # local web interface on :8088
-make test         # Go vet + Go tests + Node regression tests
-make sim          # virtual MIPS Dreambox in Docker
-make plugin-test  # Python 2.7/3 plugin and simulator integration
+wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh
 ```
 
-Found a problem? Include the receiver model, image/build, BuketMatik version and steps to reproduce. Redact provider credentials, MAC addresses, stream URLs and API keys.
+or, where `curl` is installed:
 
-[Contributing](CONTRIBUTING.md) · [Development](docs/development.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+```sh
+curl -fsSL https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh
+```
 
----
+The installer detects opkg or dpkg and the CPU (`uname -m`), downloads the matching package from the [latest release](https://github.com/mtanirkan50/buketmatik/releases/latest), checks it against `SHA256SUMS`, installs it and prints the web address. Run it again to update. Then **restart the GUI** so Enigma2 loads the plugin.
 
-**Content disclaimer.** BuketMatik is a media player and playlist manager. The project does not provide, host or sell TV channels, films, streams, playlists, subscriptions or access credentials. You supply your own sources and must have the rights or permission to use them. You are responsible for complying with applicable laws and your provider's terms. BuketMatik is not affiliated with third-party content providers and does not endorse copyright infringement or unauthorized access.
+- **Old images** whose busybox `wget` cannot open `https://` addresses: the installer says so. Install `wget` or `curl` from the feed (`opkg update && opkg install wget`) and run it again, or install the package by hand (below).
+- If the receiver's CA certificates are too old to verify GitHub, the installer warns and downloads again **without certificate verification** (`wget --no-check-certificate` / `curl -k`). The package is still compared with `SHA256SUMS`, but that file comes over the same connection; if you need a verified download, use the manual installation from a computer.
+- `BUKETMATIK_VERSION=1.0.0` before `sh` installs a given release instead of the latest.
 
-[MIT licensed](LICENSE). [Third-party notices](THIRD_PARTY_NOTICES.md) · [Geist font license](plugin/BuketMatik/fonts/OFL.txt)
+### Manual installation
+
+Download the package for your receiver from the [latest release](https://github.com/mtanirkan50/buketmatik/releases/latest) (table above), copy it to `/tmp` on the receiver (FTP, SCP or USB stick) and install it:
+
+```sh
+opkg install /tmp/buketmatik_armv7.ipk      # OpenATV, OpenPLi, VTi, OpenViX, … (pick your CPU)
+dpkg -i /tmp/buketmatik_armhf.deb           # DreamOS (pick your CPU)
+```
+
+Most opkg images can also install it from a USB stick through **Menu → Setup → Software management → Install local extension** (names vary per image). Step-by-step instructions per image, checksums and troubleshooting: **[docs/installation.md](docs/installation.md)**.
+
+Upgrading from **Dreaminator** (BuketMatik's former name)? Just install BuketMatik: it removes the old package, stops its service and takes over its playlists, lists and password from `/etc/dreaminator` (the old folder stays).
+
+## Web interface and password
+
+Open `http://<receiver-ip>:8088` in a browser on the same network. The receiver's address, a QR code and the login are also shown on the TV under **Plugins → BuketMatik**.
+
+- User: **admin**
+- Password: generated on the first start and stored in **`/etc/buketmatik/web-password`** (`cat /etc/buketmatik/web-password`). Change it by writing a new one into that file and restarting the service (`/etc/init.d/buketmatik restart`).
+
+The receiver itself (the plugin, EPGImport, the player) needs no password. Keep port 8088 in your home network; do not forward it to the internet.
+
+## config.xml
+
+Put a [`config.xml`](docs/config-xml.md) into `/etc/buketmatik/` — or load it in the web interface under **Settings → Settings file** — and BuketMatik adds the suppliers, builds the bouquets and sends them to the TV by itself. A commented template is installed as `/etc/buketmatik/config.xml.example`. Details: **[docs/config-xml.md](docs/config-xml.md)**.
+
+## How the lists reach the TV
+
+After writing the bouquets, BuketMatik asks Enigma2 to reload them through OpenWebif (`/api/servicelistreload`), or through the classic WebInterface (`/web/servicelistreload`) on DreamOS and older images. Where neither is installed, or OpenWebif wants a password, the BuketMatik plugin inside Enigma2 reloads the lists itself within a few seconds. Nothing needs to be configured.
+
+## Uninstall
+
+```sh
+wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh -s uninstall
+```
+
+or directly `opkg remove enigma2-plugin-extensions-buketmatik` (DreamOS: `dpkg -r enigma2-plugin-extensions-buketmatik`). The settings in `/etc/buketmatik` stay (delete the folder to remove them as well); the BuketMatik bouquets stay in the channel list until you delete them there.
+
+## Files on the receiver
+
+| Path | Contents |
+| --- | --- |
+| `/usr/bin/buketmatik` | the service |
+| `/etc/init.d/buketmatik`, `/lib/systemd/system/buketmatik.service` (DreamOS) | start, stop, restart |
+| `/etc/buketmatik/` | settings, playlists, guide, `web-password`, `config.xml` |
+| `/usr/lib/enigma2/python/Plugins/Extensions/BuketMatik*` | the Enigma2 plugin |
+| `/tmp/buketmatik.log` | log (in RAM, cleared on reboot) |
+
+## Building from source
+
+Go **1.26.10 or newer** (old MIPS kernels such as the DM520's Linux 3.4 need at least 1.26.8). No C compiler or receiver SDK is needed.
+
+```sh
+make test          # go vet, Go tests (incl. installer and package scripts), Node tests
+make plugin-unit   # plugin tests (PYTHON=python2.7 for Python 2)
+make packages      # dist/buketmatik_{mipsel,armv7,aarch64}.ipk and _{mipsel,armhf,arm64}.deb
+make release       # the same plus installer.sh and SHA256SUMS in dist/release/
+make deploy HOST=192.168.1.45 CPU=armv7   # build and install over SSH
+```
+
+`make packages` builds the three static programs (`CGO_ENABLED=0`, `-trimpath`) and packs them with `tools/mkipk`, a small Go ar/tar writer that works on Linux, macOS and Windows. GitHub Actions runs all tests (Python 3 and 2.7), builds and checks the packages on every push; a `v*` tag publishes them as a release. More in [docs/development.md](docs/development.md).
+
+## Türkçe
+
+BuketMatik, M3U listelerini, Xtream hesaplarını ve Stalker portallarını Enigma2 buketlerine dönüştürür. Ayarlar telefondan, tabletten veya bilgisayardan web arayüzüyle yapılır; kanallar uydu kanallarının yanında normal buket olarak görünür.
+
+**Kurulum:** Alıcıya root olarak SSH/Telnet ile bağlanın ve şunu çalıştırın:
+
+```sh
+wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh
+```
+
+Kurulum betiği paket yöneticisini (opkg: OpenATV, OpenPLi, VTi, OpenViX, …; dpkg: DreamOS) ve işlemciyi (MIPS, ARMv7, ARM64) kendisi tanır, doğru paketi indirir ve kurar. Ardından arayüzü (GUI) yeniden başlatın.
+
+- Web arayüzü: `http://<alıcı-ip>:8088` — kullanıcı **admin**, şifre **`/etc/buketmatik/web-password`** dosyasında. Adres, QR kodu ve şifre TV'de **Eklentiler → BuketMatik** altında da görünür.
+- Eski imajlarda busybox `wget` https açamıyorsa: `opkg update && opkg install wget` ile wget kurun veya paketi bilgisayarda [son sürümden](https://github.com/mtanirkan50/buketmatik/releases/latest) indirip `/tmp` klasörüne kopyalayın ve `opkg install /tmp/buketmatik_<işlemci>.ipk` (DreamOS: `dpkg -i /tmp/buketmatik_<mimari>.deb`) ile kurun.
+- Tüm ayarlar bir dosyadan da gelebilir: [`/etc/buketmatik/config.xml`](docs/config-xml.md).
+- Kaldırma: `... installer.sh | sh -s uninstall` veya `opkg remove enigma2-plugin-extensions-buketmatik`. Ayarlar `/etc/buketmatik` klasöründe kalır.
+- Eski adı **Dreaminator** olan sürüm kuruluysa BuketMatik onu kaldırır ve listelerini, ayarlarını ve şifresini devralır.
+
+## Credits and license
+
+BuketMatik is based on **[Dreaminator](https://github.com/4gray/dreaminator) by 4gray** (MIT). It is MIT licensed as well: see [LICENSE](LICENSE) and the [third-party notices](THIRD_PARTY_NOTICES.md); the bundled Geist font is under the [SIL Open Font License](plugin/BuketMatik/fonts/OFL.txt).
+
+**Content disclaimer.** BuketMatik is a playlist manager and player front end. It does not provide, host or sell TV channels, films, streams, playlists, subscriptions or access credentials. You supply your own sources and must have the right to use them, and you are responsible for complying with applicable laws and your provider's terms.
 
 *This product uses the TMDB API but is not endorsed or certified by TMDB.*

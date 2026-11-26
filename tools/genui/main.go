@@ -49,6 +49,9 @@ func main() {
 		rewriteRGBA(os.Args[2:])
 		return
 	}
+	// -brand redraws only the logo pictures (after a change in
+	// internal/brand) and leaves the other reference artwork untouched.
+	brandOnly := len(os.Args) > 1 && os.Args[1] == "-brand"
 	plugin := "plugin/BuketMatik"
 	out, err := exec.Command("python3", filepath.Join(plugin, "ui_theme.py")).Output()
 	if err != nil {
@@ -66,11 +69,16 @@ func main() {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			log.Fatal(err)
 		}
-		old, _ := filepath.Glob(filepath.Join(dir, "*.png"))
-		for _, f := range old {
-			os.Remove(f)
+		if !brandOnly {
+			old, _ := filepath.Glob(filepath.Join(dir, "*.png"))
+			for _, f := range old {
+				os.Remove(f)
+			}
 		}
 		for _, s := range specs {
+			if brandOnly && s.Kind != "brand" {
+				continue
+			}
 			img := render(s, target.scale)
 			if s.Part != "" {
 				img = crop(img, s.Part, px(s.Side, target.scale))

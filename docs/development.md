@@ -4,11 +4,11 @@
 
 ## Toolchain
 
-- **Go 1.26.10+** for the service and DM520 cross-compilation.
+- **Go 1.26.10+** for the service and the receiver cross-compilation (no C compiler or SDK).
 - **Node.js 20+** for browser-module regression tests.
-- **Python 3** for the plugin harness; Python 2.7 is also tested in Docker.
+- **Python 3** for the plugin harness; Python 2.7 is also tested (CI: `python:2.7-slim`).
 - **Docker** for the virtual receiver (OrbStack works on macOS).
-- **Google Chrome** for `make docs`, which prints the Windows HTML guide to PDF.
+- A POSIX `sh` for the installer and package-script tests (dash and busybox in CI).
 
 The compiler version matters on old receiver kernels. Go 1.26.0 crashed with `futexwakeup ... returned -89` on the real DM520's Linux 3.4 kernel even though the executable ran in QEMU. Go 1.26.8 was verified on that receiver. Current releases require 1.26.10+ to include the crypto/x509 security fix GO-2026-6809.
 
@@ -18,24 +18,35 @@ The compiler version matters on old receiver kernels. Go 1.26.0 crashed with `fu
 make dev          # local service on :8088; receiver files under ./dev
 make test         # go vet, Go tests and Node receiver-editor tests
 make web-test     # isolated responsive browser regression (Chrome + npx)
-make box          # Linux MIPS little-endian, soft-float executable
-make ipk          # dist/buketmatik_<version>_all.ipk
-make box-vuuno4kse # static Linux ARMv7 binary in dist/vuuno4kse/buketmatik
-make ipk-vuuno4kse # dist/buketmatik_<version>_vuuno4kse.ipk
-make deploy HOST=192.168.1.45  # build and install over SSH
-make logs         # receiver log, using HOST
+make binaries     # dist/{mipsel,armv7,aarch64}/buketmatik, static
+make packages     # the six packages in dist/
+make ipk-armv7    # one of them (ipk-mipsel, ipk-aarch64, deb-mipsel, deb-armhf, deb-arm64)
+make release      # packages, installer.sh and SHA256SUMS in dist/release/
+make deploy HOST=192.168.1.45 CPU=armv7  # build and install the opkg package over SSH
+make logs HOST=192.168.1.45              # receiver log
 make icons        # regenerate application icons
 make ui-assets    # regenerate native TV artwork from ui_theme.py
-make docs         # printable Windows guide
 ```
 
 `make dev` uses local directories and disables OpenWebif. The web interface is plain HTML, CSS and JavaScript embedded with Go's `embed`; it has no frontend build step. Local tests can load playlists and EPG using `file:///absolute/path` URLs. The package version defaults to the Makefile's `VERSION`; override it explicitly when preparing a different build.
 
 `make web-test` builds the current service and launches an isolated headless Chrome session through `npx agent-browser@0.41.2` (downloaded on first use). It creates temporary invented sources, channels and lists, disables receiver access and nightly refresh, and removes the temporary state afterward. It checks Channels, My lists, Sources and Settings at 360, 390, 768, 1024 and 1440 CSS pixels, including long Latin/Cyrillic names, empty/missing channels, phone density, menu placement/dismissal/focus, touch target sizes, favorites, search, pointer/keyboard sorting and the floating send panel. Set `BUKETMATIK_WEB_SCREENSHOTS=/absolute/output/path` to retain rendered phone, tablet, desktop and open-menu screenshots. Normal `make test` skips the browser check; CI's fast Node tests need no browser or npm download.
 
-The Vu+ target uses `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0`. Its static executable has no dependency on the image's libc or an ARM cross-compiler. The IPK declares `Architecture: vuuno4kse`, the receiver's machine architecture, so normal `opkg` architecture checks distinguish it from a DM520 package. The packager checks ELF class, byte order, CPU and static linking before creating either package. `Architecture: all` remains the legacy DM520 label for compatibility; it is not a universal executable.
+## Packages
 
-Run both `make ipk` and `make ipk-vuuno4kse` to produce the packages side by side. `make deploy HOST=...` always builds and deploys the **DM520** package; use the [manual Vu+ installation](installation.md#vu-uno-4k-se--openatv-75) for the ARM package. The existing simulator emulates DM520/MIPS, so a passing simulator run alone does not validate the ARM executable or openATV hardware behavior.
+There is one static executable per CPU family (`CGO_ENABLED=0`, `-trimpath`, `-s -w`, version via `-X main.version`), with no dependency on the image's libc:
+
+| CPU | Go target | opkg package | DreamOS package |
+| --- | --- | --- | --- |
+| mipsel | `GOARCH=mipsle GOMIPS=softfloat` (runs with and without FPU) | `buketmatik_mipsel.ipk` | `buketmatik_mipsel.deb` |
+| armv7 | `GOARCH=arm GOARM=7` | `buketmatik_armv7.ipk` | `buketmatik_armhf.deb` |
+| aarch64 | `GOARCH=arm64` | `buketmatik_aarch64.ipk` | `buketmatik_arm64.deb` |
+
+`tools/mkipk` writes both formats (ar archive of `debian-binary`, `control.tar.gz`, `data.tar.gz`) on any OS and refuses an executable that is not a static little-endian ELF of the package's CPU. The package is `enigma2-plugin-extensions-buketmatik`; `Replaces`/`Conflicts: dreaminator, buketmatik` make opkg and dpkg remove the older packages. The opkg packages say `Architecture: all`, because images name their architecture differently (`mips32el`, `cortexa15hf-neon-vfpv4`, `vuzero4k`, ...); their `postinst` compares `uname -m` with the CPU instead. They recommend ServiceApp and EPGImport. The `.deb` names its Debian architecture, adds `/lib/systemd/system/buketmatik.service` and `md5sums`, and its scripts use systemctl when systemd runs, the init script otherwise. Both keep `/etc/init.d/buketmatik`, which forwards to systemctl when the unit is in charge. All maintainer scripts exit at once when `$D` is set (offline image builds), set an explicit `PATH`, and take over a Dreaminator installation (stop and disable its service, copy `/etc/dreaminator` once). With `SOURCE_DATE_EPOCH` set, packages are reproducible.
+
+`make deploy HOST=... CPU=...` builds and installs the opkg package of that CPU over SSH. The simulator emulates the DM520 (MIPS); ARM packages are checked under QEMU and, for ARM64, installed on CI's ARM64 runner.
+
+`installer.sh` is the one-line installer. `tools/installertest` runs it against fake receivers (fake `uname`, `opkg`, `dpkg`, `curl`, `wget` in a private `PATH`) under every POSIX shell found; `tools/mkipk`'s tests run the maintainer scripts and the init script the same way.
 
 ## Virtual Dreambox
 
@@ -66,7 +77,8 @@ Tablet / computer browser              TV / remote
 Dreambox: /usr/bin/buketmatik (Go service + embedded web interface)
   |-- M3U / Xtream / Stalker -> source caches and selected lists
   |-- native catalog API -> Python plugin -> Enigma2 MoviePlayer
-  |-- bouquets -> /etc/enigma2 -> OpenWebif reload / zap
+  |-- bouquets -> /etc/enigma2 -> reload: OpenWebif /api, WebInterface /web,
+  |                                  or the plugin's watcher (eDVBDB)
   |-- XMLTV -> filtered EPG + compact guide indexes -> EPGImport
   |-- provider artwork -> picons / native ePicLoad poster decoding
   `-- optional TMDB -> metadata and pre-shaded backdrops
@@ -94,7 +106,8 @@ Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`
 | `plugin/BuketMatik` | Native Enigma2 plugin, `ui_epgkey` / `ui_bouquet` bouquet integration and TV artwork |
 | `plugin/BuketMatikEPG` | Separate EPG event-information/hotkey plugin entry |
 | `tools/genicons`, `tools/genui` | Application and TV artwork generators |
-| `packaging`, `tools/mkipk` | Init script and `.ipk` builder |
+| `packaging`, `tools/mkipk` | Init script, systemd unit, config.xml template and the `.ipk`/`.deb` builder |
+| `installer.sh`, `tools/installertest`, `tools/ci` | One-line installer, its tests and CI's install test |
 | `sim`, `tools/fakebox`, `tools/plugin-harness` | Virtual receiver and Python test harness |
 | `docs` | User guides and engineering plans/specifications |
 
@@ -105,7 +118,8 @@ The TV plugin separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (d
 | Path | Contents |
 | --- | --- |
 | `/usr/bin/buketmatik` | Service executable |
-| `/etc/init.d/buketmatik` | Boot/service control |
+| `/etc/init.d/buketmatik` | Boot/service control (forwards to systemctl on DreamOS) |
+| `/lib/systemd/system/buketmatik.service` | Service unit (DreamOS `.deb` only) |
 | `/etc/buketmatik/` | Settings, source caches, uploads, filtered EPG and guide indexes |
 | `/etc/buketmatik/library.json` | Movie/series favorites and recents |
 | `/etc/buketmatik/receiver-undo/` | Receiver bouquet recovery snapshots |
@@ -121,8 +135,15 @@ Include the receiver model, image/build, Python version and BuketMatik version i
 
 ## CI and releases
 
-GitHub Actions runs `make test`, `make plugin-unit`, deterministic artwork regeneration, both IPK builds and `tools/check_packages.py`. A Docker MIPS simulator runs Python 2.7 and 3 unit/API integration tests. QEMU smoke-tests the MIPS32 soft-float and ARMv7 executables. These checks do not replace receiver/player testing.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 
-The reference artwork is regenerated and compared byte-for-byte on Linux ARM64, matching the architecture used to create the committed PNGs. Vector curve coverage can round a few alpha values differently on AMD64. Use an ARM64 host when updating artwork; application tests, the simulator and package checks continue to run on AMD64.
+- `make test` (go vet, Go tests including the installer and package-script sandboxes under dash and busybox, Node tests), the secret scan and `make plugin-unit` on Python 3;
+- the plugin unit tests on Python 2.7 in a `python:2.7-slim` container;
+- deterministic artwork regeneration on ARM64 (vector curve coverage can round a few alpha values differently on AMD64, so update artwork on an ARM64 host);
+- the Docker MIPS simulator with the Python 2.7/3 API integration;
+- `make release`, `tools/check_packages.py`, `dpkg-deb` on all six packages and QEMU start of the three executables (MIPS32 4Kc without FPU, Cortex-A9, ARM64), uploaded as the `release-assets` artifact;
+- on an ARM64 runner: install, Dreaminator takeover, restart and removal of the `.deb` with dpkg and systemd, and of the `.ipk` scripts in a container with busybox `sh` and no systemd (`tools/ci/install-test.sh`).
 
-For a release, update `VERSION` in the Makefile, the user guides and `docs/releases/v<version>.md`; refresh the printable PDF with `make docs`. After local review and a green main CI run, push the matching `v<version>` tag. The release workflow validates the version, reruns the same CI and publishes both IPKs, the installation PDF and `SHA256SUMS`. An existing draft for the same tag is refreshed with CI-built assets and published; an already published release is not overwritten. Release jobs alone receive write permission; PR jobs do not receive repository secrets.
+These checks do not replace receiver and player testing.
+
+For a release, update `VERSION` in the Makefile and write `docs/releases/v<version>.md`. After a green CI run on main, push the tag `v<version>`. The release workflow checks that the tag, `VERSION` and the notes match, runs the same CI and publishes the six packages, `installer.sh` and `SHA256SUMS` under stable names, so `https://github.com/mtanirkan50/buketmatik/releases/latest/download/<file>` always points to the newest one. An existing draft for the tag is refreshed and published; an already published release is never overwritten.

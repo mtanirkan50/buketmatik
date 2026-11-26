@@ -45,32 +45,32 @@ import (
 // that a missing element leaves the current setting alone.
 type ProvisionConfig struct {
 	XMLName     xml.Name            `xml:"config"`
-	Language    string              `xml:"language"`
-	StreamType  string              `xml:"streamtype"`
-	RefreshHour string              `xml:"refreshhour"`
-	BouquetTop  string              `xml:"bouquettop"`
-	Picons      string              `xml:"picons"`
+	Language    string              `xml:"language,omitempty"`
+	StreamType  string              `xml:"streamtype,omitempty"`
+	RefreshHour string              `xml:"refreshhour,omitempty"`
+	BouquetTop  string              `xml:"bouquettop,omitempty"`
+	Picons      string              `xml:"picons,omitempty"`
 	Suppliers   []ProvisionSupplier `xml:"supplier"`
 }
 
 type ProvisionSupplier struct {
 	Name          string `xml:"name"`
-	Enabled       string `xml:"enabled"`
-	Type          string `xml:"type"`
-	Portal        string `xml:"portal"`
-	Server        string `xml:"server"`
-	M3UURL        string `xml:"m3uurl"`
-	EPGURL        string `xml:"epgurl"`
-	Username      string `xml:"username"`
-	Password      string `xml:"password"`
-	MAC           string `xml:"mac"`
-	Serial        string `xml:"serial"`
-	DeviceID      string `xml:"deviceid"`
-	DeviceID2     string `xml:"deviceid2"`
-	AllBouquet    string `xml:"allbouquet"`
-	BouquetPrefix string `xml:"bouquetprefix"`
-	IncludeGroups string `xml:"includegroups"`
-	ExcludeGroups string `xml:"excludegroups"`
+	Enabled       string `xml:"enabled,omitempty"`
+	Type          string `xml:"type,omitempty"`
+	Portal        string `xml:"portal,omitempty"`
+	Server        string `xml:"server,omitempty"`
+	M3UURL        string `xml:"m3uurl,omitempty"`
+	EPGURL        string `xml:"epgurl,omitempty"`
+	Username      string `xml:"username,omitempty"`
+	Password      string `xml:"password,omitempty"`
+	MAC           string `xml:"mac,omitempty"`
+	Serial        string `xml:"serial,omitempty"`
+	DeviceID      string `xml:"deviceid,omitempty"`
+	DeviceID2     string `xml:"deviceid2,omitempty"`
+	AllBouquet    string `xml:"allbouquet,omitempty"`
+	BouquetPrefix string `xml:"bouquetprefix,omitempty"`
+	IncludeGroups string `xml:"includegroups,omitempty"`
+	ExcludeGroups string `xml:"excludegroups,omitempty"`
 }
 
 // BoxMACPath is where <mac>auto</mac> reads the receiver's own address.
@@ -297,9 +297,18 @@ func (a *App) setProvisionError(err error) {
 	a.log.Printf("config.xml: %v", err)
 }
 
+// provisionedSource finds the source of a <supplier>. A source added on the
+// tablet under the same name is taken over: a file exported from this
+// receiver and loaded again must not add every playlist a second time.
+// Uploaded playlist files are never taken over (they have no address).
 func (a *App) provisionedSource(key string) *Source {
 	for _, s := range a.st.Sources {
 		if s.Provisioned != "" && strings.ToLower(s.Provisioned) == key {
+			return s
+		}
+	}
+	for _, s := range a.st.Sources {
+		if s.Provisioned == "" && s.Type != "file" && strings.ToLower(strings.TrimSpace(s.Name)) == key {
 			return s
 		}
 	}

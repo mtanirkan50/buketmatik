@@ -1,0 +1,18 @@
+# BuketMatik on systemd images (DreamOS); opkg images use /etc/init.d/buketmatik.
+[Unit]
+Description=BuketMatik - IPTV playlists and bouquets for Enigma2
+Documentation=https://github.com/mtanirkan50/buketmatik
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/buketmatik -listen :8088 -data /etc/buketmatik -log /tmp/buketmatik.log
+# Background work (EPG filtering, artwork, portal pages) must not take the
+# CPU from the Enigma2 interface or the stream player.
+Nice=10
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

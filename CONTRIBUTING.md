@@ -1,6 +1,6 @@
 # Contributing
 
-Start with the [development guide](docs/development.md) and [roadmap](ROADMAP.md). Documentation is in English; application labels currently use Russian. Keep those two scopes clear when proposing translations.
+Start with the [development guide](docs/development.md) and [roadmap](ROADMAP.md). Documentation is in English (the README has a short Turkish section); the application speaks English, Turkish and German.
 
 For bugs, provide the receiver model, image/build, Python version, BuketMatik version, package filename and reproduction steps. State whether results come from real hardware, the simulator or the Python harness. Redact credentials and stream URLs. For security issues, follow [SECURITY.md](SECURITY.md).
 
@@ -10,7 +10,7 @@ Before submitting a change:
 make test
 make plugin-unit
 make icons ui-assets   # if artwork or its generator changed; commit the outputs
-make ipk ipk-vuuno4kse
+make packages
 python3 tools/check_packages.py
 ```
 

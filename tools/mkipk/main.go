@@ -1,25 +1,111 @@
-// mkipk builds the opkg package for the receiver without needing Linux tools:
-// an ipk is an ar archive of debian-binary, control.tar.gz and data.tar.gz.
+// mkipk builds BuketMatik's receiver packages without Linux tools. The opkg
+// package (.ipk, OpenATV, OpenPLi, VTi, OpenViX, …) and the Debian package
+// (.deb, DreamOS) are both an ar archive of debian-binary, control.tar.gz and
+// data.tar.gz; they differ in the control file, the maintainer scripts and
+// the systemd unit the .deb adds.
 package main
 
 import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/md5"
 	"debug/elf"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
+// PackageName follows the Enigma2 plugin convention.
+const PackageName = "enigma2-plugin-extensions-buketmatik"
+
+const homepage = "https://github.com/mtanirkan50/buketmatik"
+
 // extensionsDest is where Enigma2 looks for extension plugins; every folder
 // of the plugin directory (BuketMatik, BuketMatikEPG) becomes one there.
 const extensionsDest = "./usr/lib/enigma2/python/Plugins/Extensions/"
+
+// CPU is a family of receiver processors. The service is one static
+// executable, so a package fits every receiver of its CPU, whatever the
+// image calls its architecture.
+type CPU struct {
+	Name    string // in the file name: buketmatik_<name>.ipk
+	Deb     string // Debian (DreamOS) architecture
+	Machine elf.Machine
+	Class   elf.Class
+}
+
+// CPUs: mipsel is built soft-float, so it runs with and without an FPU;
+// armv7 runs on 32-bit ARM receivers and on 64-bit ones that run 32-bit
+// programs too.
+var CPUs = []CPU{
+	{"mipsel", "mipsel", elf.EM_MIPS, elf.ELFCLASS32},
+	{"armv7", "armhf", elf.EM_ARM, elf.ELFCLASS32},
+	{"aarch64", "arm64", elf.EM_AARCH64, elf.ELFCLASS64},
+}
+
+// LookupCPU accepts the package names and the Debian ones (armhf, arm64).
+func LookupCPU(name string) (CPU, error) {
+	for _, c := range CPUs {
+		if name == c.Name || name == c.Deb {
+			return c, nil
+		}
+	}
+	return CPU{}, fmt.Errorf("unsupported CPU %q (want mipsel, armv7 or aarch64)", name)
+}
+
+// The package replaces Dreaminator, which BuketMatik was called, and the
+// first BuketMatik packages, which were called buketmatik: with Conflicts
+// and Replaces both opkg and dpkg remove those packages while installing
+// this one, and their files (same paths) may be taken over.
+const formerPackages = "dreaminator, buketmatik"
+
+// recommends are installed by opkg together with the package, from the
+// receiver's own feed: ServiceApp (players 5001/5002 for config.xml's
+// <streamtype>) and EPGImport (the programme guide). They are built for each
+// image, so they cannot be bundled; as recommendations a feed without them
+// only prints a notice and the package still installs (BuketMatik then
+// falls back to the 4097 player). OpenATV, OpenPLi, VTi, OpenViX and the
+// other OE-Alliance images use these names. DreamOS has its own feeds.
+const recommends = "enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport"
+
+const description = "IPTV playlists, Stalker portals and bouquets for Enigma2 (web interface on port 8088)"
+
+// versionPattern keeps the version a valid opkg/dpkg version and the control
+// file one block.
+var versionPattern = regexp.MustCompile(`^[0-9][A-Za-z0-9.+~-]*$`)
+
+func controlFile(format, version string, cpu CPU, installedKB int64) string {
+	var b strings.Builder
+	arch := "all" // every opkg accepts it, whatever the image calls its CPU
+	if format == "deb" {
+		arch = cpu.Deb
+	}
+	fmt.Fprintf(&b, "Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: BuketMatik\n", PackageName, version, arch)
+	if format == "deb" {
+		fmt.Fprintf(&b, "Installed-Size: %d\n", installedKB)
+	}
+	fmt.Fprintf(&b, "Section: extra\nPriority: optional\nHomepage: %s\n", homepage)
+	if format == "ipk" {
+		b.WriteString("License: MIT\n")
+		b.WriteString("Recommends: " + recommends + "\n")
+	}
+	fmt.Fprintf(&b, "Replaces: %s\nConflicts: %s\n", formerPackages, formerPackages)
+	fmt.Fprintf(&b, "Description: %s\n", description)
+	if format == "deb" {
+		fmt.Fprintf(&b, " Static %s build. Plugin for Python 2.7 and 3; service started by systemd.\n", cpu.Name)
+	}
+	return b.String()
+}
 
 type entry struct {
 	name string
@@ -27,70 +113,84 @@ type entry struct {
 	data []byte // nil for directories
 }
 
-const postinst = `#!/bin/sh
-[ -n "$D" ] && exit 0
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-export PATH
-update-rc.d buketmatik defaults 95 >/dev/null 2>&1 || true
-/etc/init.d/buketmatik restart
-IP=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n1)
-echo ""
-echo "BuketMatik kuruldu. Tarayicida acin: http://${IP:-<kutu-ip>}:8088"
-echo "Kullanici adi: admin  Sifre: /etc/buketmatik/web-password dosyasinda"
-echo "Arayuz yeniden basladiktan sonra adres ve sifre Eklentiler -> BuketMatik ekraninda gorunur."
-exit 0
-`
-
-const prerm = `#!/bin/sh
-[ -n "$D" ] && exit 0
-/etc/init.d/buketmatik stop
-exit 0
-`
-
-const postrm = `#!/bin/sh
-[ -n "$D" ] && exit 0
-PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-export PATH
-update-rc.d -f buketmatik remove >/dev/null 2>&1 || true
-exit 0
-`
+// Options name everything a package is made of.
+type Options struct {
+	Format        string // ipk or deb
+	CPU           CPU
+	Version       string
+	Binary        string // static receiver executable
+	InitScript    string
+	SystemdUnit   string // .deb only
+	PluginDir     string // folders of the Enigma2 plugins
+	ConfigExample string
+	Notices       []string // LICENSE, THIRD_PARTY_NOTICES.md
+}
 
 func main() {
-	version := flag.String("version", "0.8.0-r1", "package version")
-	binary := flag.String("binary", "dist/buketmatik", "static receiver executable")
-	arch := flag.String("arch", "all", "package architecture: all (legacy DM520 MIPS), vuuno4kse or vuzero4k (ARMv7)")
+	format := flag.String("format", "ipk", "package format: ipk (opkg images) or deb (DreamOS)")
+	cpuName := flag.String("cpu", "mipsel", "receiver CPU: mipsel, armv7 or aarch64 (deb also takes armhf, arm64)")
+	version := flag.String("version", "0.0.0", "package version")
+	binary := flag.String("binary", "dist/mipsel/buketmatik", "static receiver executable")
 	initScript := flag.String("init", "packaging/buketmatik.init", "init script")
+	unit := flag.String("service", "packaging/buketmatik.service", "systemd unit (deb)")
 	pluginDir := flag.String("plugins", "plugin", "directory of the Enigma2 plugin folders")
 	configExample := flag.String("config-example", "packaging/config.xml.example", "config.xml template shipped as /etc/buketmatik/config.xml.example")
-	out := flag.String("out", "dist/buketmatik.ipk", "output file")
+	out := flag.String("out", "", "output file (default dist/buketmatik_<cpu>.<format>)")
 	flag.Parse()
 
-	bin, err := os.ReadFile(*binary)
+	cpu, err := LookupCPU(*cpuName)
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := validateBinary(bin, *arch); err != nil {
-		log.Fatal(err)
+	if *out == "" {
+		*out = filepath.Join("dist", PackageFile(*format, cpu))
 	}
-	initData, err := os.ReadFile(*initScript)
-	if err != nil {
-		log.Fatal(err)
-	}
-	// A Windows checkout can turn LF into CRLF; /bin/sh on the box then fails
-	// on the "#!/bin/sh\r" line and the service never starts.
-	if bytes.Contains(initData, []byte("\r")) {
-		log.Fatalf("%s has CRLF line endings; check it out with LF (see .gitattributes)", *initScript)
-	}
-
-	control := controlFile(*version, *arch)
-
-	controlTar := tarGz([]entry{
-		{name: "./", mode: 0o755},
-		{name: "./control", mode: 0o644, data: []byte(control)},
-		{name: "./postinst", mode: 0o755, data: []byte(postinst)},
-		{name: "./prerm", mode: 0o755, data: []byte(prerm)},
-		{name: "./postrm", mode: 0o755, data: []byte(postrm)},
+	pkg, err := Build(Options{
+		Format: *format, CPU: cpu, Version: *version, Binary: *binary, InitScript: *initScript,
+		SystemdUnit: *unit, PluginDir: *pluginDir, ConfigExample: *configExample,
+		Notices: []string{"LICENSE", "THIRD_PARTY_NOTICES.md"},
 	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(*out, pkg, 0o644); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s (%d KB)\n", *out, len(pkg)/1024)
+}
+
+// PackageFile is the stable release asset name the installer downloads:
+// buketmatik_mipsel.ipk, buketmatik_armhf.deb, …
+func PackageFile(format string, cpu CPU) string {
+	if format == "deb" {
+		return "buketmatik_" + cpu.Deb + ".deb"
+	}
+	return "buketmatik_" + cpu.Name + ".ipk"
+}
+
+// Build makes the package in memory.
+func Build(o Options) ([]byte, error) {
+	if o.Format != "ipk" && o.Format != "deb" {
+		return nil, fmt.Errorf("unsupported package format %q (want ipk or deb)", o.Format)
+	}
+	if !versionPattern.MatchString(o.Version) {
+		return nil, fmt.Errorf("invalid package version %q", o.Version)
+	}
+	bin, err := os.ReadFile(o.Binary)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateBinary(bin, o.CPU); err != nil {
+		return nil, err
+	}
+	initData, err := readScript(o.InitScript)
+	if err != nil {
+		return nil, err
+	}
+
 	data := []entry{
 		{name: "./", mode: 0o755},
 		{name: "./usr/", mode: 0o755},
@@ -100,22 +200,33 @@ func main() {
 		{name: "./etc/init.d/", mode: 0o755},
 		{name: "./etc/init.d/buketmatik", mode: 0o755, data: initData},
 	}
+	if o.Format == "deb" {
+		// DreamOS starts services with systemd; the init script stays for
+		// the plugin's restart button and forwards to systemctl.
+		unit, err := readScript(o.SystemdUnit)
+		if err != nil {
+			return nil, err
+		}
+		data = append(data, entry{name: "./lib/", mode: 0o755}, entry{name: "./lib/systemd/", mode: 0o755},
+			entry{name: "./lib/systemd/system/", mode: 0o755},
+			entry{name: "./lib/systemd/system/buketmatik.service", mode: 0o644, data: unit})
+	}
 	// Binary distributions retain the project's and dependencies' notices.
 	data = append(data, entry{name: "./usr/share/", mode: 0o755},
 		entry{name: "./usr/share/doc/", mode: 0o755},
 		entry{name: "./usr/share/doc/buketmatik/", mode: 0o755})
-	for _, name := range []string{"LICENSE", "THIRD_PARTY_NOTICES.md"} {
+	for _, name := range o.Notices {
 		notice, err := os.ReadFile(name)
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
-		data = append(data, entry{name: "./usr/share/doc/buketmatik/" + name, mode: 0o644, data: notice})
+		data = append(data, entry{name: "./usr/share/doc/buketmatik/" + filepath.Base(name), mode: 0o644, data: notice})
 	}
 	// The config.xml template sits where the real file goes; BuketMatik only
 	// reads /etc/buketmatik/config.xml, so the example changes nothing.
-	example, err := os.ReadFile(*configExample)
+	example, err := os.ReadFile(o.ConfigExample)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 	data = append(data, entry{name: "./etc/buketmatik/", mode: 0o755},
 		entry{name: "./etc/buketmatik/config.xml.example", mode: 0o644, data: example})
@@ -123,94 +234,109 @@ func main() {
 		"./usr/lib/enigma2/python/Plugins/", extensionsDest} {
 		data = append(data, entry{name: dir, mode: 0o755})
 	}
-	folders, err := os.ReadDir(*pluginDir)
+	folders, err := os.ReadDir(o.PluginDir)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 	for _, f := range folders {
 		if !f.IsDir() || strings.HasPrefix(f.Name(), ".") {
 			continue
 		}
 		dest := extensionsDest + f.Name() + "/"
-		plugin, err := pluginEntries(filepath.Join(*pluginDir, f.Name()), dest)
+		plugin, err := pluginEntries(filepath.Join(o.PluginDir, f.Name()), dest)
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 		data = append(append(data, entry{name: dest, mode: 0o755}), plugin...)
 	}
-	dataTar := tarGz(data)
 
+	var size int64
+	for _, e := range data {
+		size += int64(len(e.data))
+	}
+	control := []entry{
+		{name: "./", mode: 0o755},
+		{name: "./control", mode: 0o644, data: []byte(controlFile(o.Format, o.Version, o.CPU, (size+1023)/1024))},
+	}
+	for _, s := range maintainerScripts(o.Format, o.CPU) {
+		control = append(control, entry{name: "./" + s.name, mode: 0o755, data: []byte(s.text)})
+	}
+	if o.Format == "deb" {
+		control = append(control, entry{name: "./md5sums", mode: 0o644, data: md5sums(data)})
+	}
+
+	mtime := buildTime()
 	var ar bytes.Buffer
 	ar.WriteString("!<arch>\n")
-	arMember(&ar, "debian-binary", []byte("2.0\n"))
-	arMember(&ar, "control.tar.gz", controlTar)
-	arMember(&ar, "data.tar.gz", dataTar)
-
-	if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil {
-		log.Fatal(err)
-	}
-	if err := os.WriteFile(*out, ar.Bytes(), 0o644); err != nil {
-		log.Fatal(err)
-	}
-	fmt.Printf("%s (%d KB)\n", *out, ar.Len()/1024)
+	arMember(&ar, "debian-binary", []byte("2.0\n"), mtime)
+	arMember(&ar, "control.tar.gz", tarGz(control, mtime), mtime)
+	arMember(&ar, "data.tar.gz", tarGz(data, mtime), mtime)
+	return ar.Bytes(), nil
 }
 
-// recommends are installed by opkg together with the package, from the
-// receiver's own feed: ServiceApp (players 5001/5002 for config.xml's
-// <streamtype>) and EPGImport (the programme guide). They are built for each
-// image, so they cannot be bundled; as recommendations a feed without them
-// only prints a notice and the package still installs (BuketMatik then
-// falls back to the 4097 player). Both openATV and VTi use these names.
-var recommends = map[string]string{
-	"vuzero4k": "enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport",
-}
-
-func controlFile(version, arch string) string {
-	c := fmt.Sprintf(`Package: buketmatik
-Version: %s
-Architecture: %s
-Maintainer: BuketMatik
-Section: extra
-Priority: optional
-`, version, arch)
-	if r := recommends[arch]; r != "" {
-		c += "Recommends: " + r + "\n"
+// readScript reads a file the receiver runs or parses as it is packed. A
+// Windows checkout can turn LF into CRLF; /bin/sh on the box then fails on
+// the "#!/bin/sh\r" line and the service never starts.
+func readScript(name string) ([]byte, error) {
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return nil, err
 	}
-	return c + "Description: IPTV playlists, Stalker portals and bouquets for Enigma2 (web interface on port 8088)\n"
+	if bytes.Contains(b, []byte("\r")) {
+		return nil, fmt.Errorf("%s has CRLF line endings; check it out with LF (see .gitattributes)", name)
+	}
+	return b, nil
 }
 
-// The historical "all" package is MIPS, despite its architecture label. Keep
-// that contract for the DM520, but do not allow ARM and MIPS to be mixed up.
-func validateBinary(data []byte, arch string) error {
-	var machine elf.Machine
-	switch arch {
-	case "all":
-		machine = elf.EM_MIPS
-	case "vuuno4kse", "vuzero4k":
-		machine = elf.EM_ARM
-	default:
-		return fmt.Errorf("unsupported package architecture %q", arch)
+// buildTime is the time stamp of every file: SOURCE_DATE_EPOCH for
+// reproducible packages, otherwise now.
+func buildTime() time.Time {
+	if s := os.Getenv("SOURCE_DATE_EPOCH"); s != "" {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
+			return time.Unix(n, 0)
+		}
+	}
+	return time.Now()
+}
+
+func md5sums(data []entry) []byte {
+	var lines []string
+	for _, e := range data {
+		if e.data != nil {
+			lines = append(lines, fmt.Sprintf("%x  %s", md5.Sum(e.data), strings.TrimPrefix(e.name, "./")))
+		}
+	}
+	sort.Strings(lines)
+	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+// validateBinary makes sure the package for a CPU carries a static
+// executable for that CPU, so ARM, ARM64 and MIPS builds cannot be mixed up.
+func validateBinary(data []byte, cpu CPU) error {
+	if _, err := LookupCPU(cpu.Name); err != nil || cpu.Machine == elf.EM_NONE {
+		return fmt.Errorf("unsupported CPU %q", cpu.Name)
 	}
 	f, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("receiver binary must be ELF: %w", err)
 	}
 	defer f.Close()
-	if f.Class != elf.ELFCLASS32 {
-		return fmt.Errorf("%s requires a 32-bit ELF executable", arch)
+	bits := map[elf.Class]string{elf.ELFCLASS32: "32-bit", elf.ELFCLASS64: "64-bit"}
+	if f.Class != cpu.Class {
+		return fmt.Errorf("%s requires a %s ELF executable", cpu.Name, bits[cpu.Class])
 	}
 	if f.Data != elf.ELFDATA2LSB {
-		return fmt.Errorf("%s requires a little-endian ELF executable", arch)
+		return fmt.Errorf("%s requires a little-endian ELF executable", cpu.Name)
 	}
-	if f.Machine != machine {
-		return fmt.Errorf("%s requires %s, got %s", arch, machine, f.Machine)
+	if f.Machine != cpu.Machine {
+		return fmt.Errorf("%s requires %s, got %s", cpu.Name, cpu.Machine, f.Machine)
 	}
 	if f.Type != elf.ET_EXEC {
-		return fmt.Errorf("%s requires a static ELF executable", arch)
+		return fmt.Errorf("%s requires a static ELF executable", cpu.Name)
 	}
 	for _, p := range f.Progs {
 		if p.Type == elf.PT_INTERP || p.Type == elf.PT_DYNAMIC {
-			return fmt.Errorf("%s requires a static executable without shared library dependencies", arch)
+			return fmt.Errorf("%s requires a static executable without shared library dependencies", cpu.Name)
 		}
 	}
 	return nil
@@ -248,18 +374,17 @@ func pluginEntries(dir, dest string) ([]entry, error) {
 		return nil
 	})
 	if len(out) == 0 && err == nil {
-		err = fmt.Errorf("в %s нет файлов плагина", dir)
+		err = errors.New("no plugin files in " + dir)
 	}
 	return out, err
 }
 
-func tarGz(entries []entry) []byte {
+func tarGz(entries []entry, mtime time.Time) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
-	now := time.Now()
 	for _, e := range entries {
-		hdr := &tar.Header{Name: e.name, Mode: e.mode, ModTime: now, Uname: "root", Gname: "root", Format: tar.FormatGNU}
+		hdr := &tar.Header{Name: e.name, Mode: e.mode, ModTime: mtime, Uname: "root", Gname: "root", Format: tar.FormatGNU}
 		if e.data == nil {
 			hdr.Typeflag = tar.TypeDir
 		} else {
@@ -284,8 +409,8 @@ func tarGz(entries []entry) []byte {
 	return buf.Bytes()
 }
 
-func arMember(w *bytes.Buffer, name string, data []byte) {
-	fmt.Fprintf(w, "%-16s%-12d%-6d%-6d%-8o%-10d`\n", name, time.Now().Unix(), 0, 0, 0o100644, len(data))
+func arMember(w *bytes.Buffer, name string, data []byte, mtime time.Time) {
+	fmt.Fprintf(w, "%-16s%-12d%-6d%-6d%-8o%-10d`\n", name, mtime.Unix(), 0, 0, 0o100644, len(data))
 	w.Write(data)
 	if len(data)%2 == 1 {
 		w.WriteByte('\n')

@@ -13,11 +13,13 @@ from Components.Pixmap import Pixmap
 
 try:
     from . import ui_api, ui_theme as T
+    from .timers import connect as connect_timer
     from .i18n import _, _n
     from .ui_models import EDGE_DOWN, EDGE_LEFT, EDGE_RIGHT, EDGE_UP, MOVED, Keyboard, SPECIAL
     from .ui_widgets import ChannelList, PosterGrid, color, font, move, visible
 except (ImportError, ValueError):
     import ui_api
+    from timers import connect as connect_timer
     import ui_theme as T
     from i18n import _, _n
     from ui_models import EDGE_DOWN, EDGE_LEFT, EDGE_RIGHT, EDGE_UP, MOVED, Keyboard, SPECIAL
@@ -71,7 +73,7 @@ class SearchPanel(object):
             sc["scp_%d" % i] = Pixmap()
             sc["scf_%d" % i] = Pixmap()
         self.timer = eTimer()
-        self.timer.callback.append(self.run)
+        self.timer_conn = connect_timer(self.timer, self.run)
 
     @staticmethod
     def skin(s):

@@ -66,7 +66,7 @@ func (a *App) reloadReceiver(ctx context.Context) error {
 	a.mu.Lock()
 	settings := a.st.Settings
 	a.mu.Unlock()
-	return a.webif(settings).ReloadBouquets(ctx)
+	return a.reloadLists(ctx, settings)
 }
 func (a *App) receiverResult(ctx context.Context, b enigma.ReceiverBouquet, err error) (ReceiverResult, error) {
 	if err != nil {

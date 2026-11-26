@@ -49,9 +49,10 @@ func main() {
 		os.Stdout.WriteString(version + "\n")
 		return
 	}
-	// The DM520 has little RAM to spare next to Enigma2.
+	// Receivers have little RAM to spare next to Enigma2: a share of it,
+	// see memlimit.go.
 	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(96 << 20)
+		debug.SetMemoryLimit(receiverMemoryLimit())
 	}
 
 	var out io.Writer = os.Stderr

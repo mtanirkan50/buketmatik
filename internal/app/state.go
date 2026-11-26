@@ -204,6 +204,7 @@ type App struct {
 	guide           guideIndex               // programmes for the TV catalog, see guide.go
 	clock           func() time.Time         // tests move time; nil is time.Now
 	writtenType     int                      // service type of the bouquets last written, see player.go
+	reloads         reloadRequests           // channel-list reloads left to the Enigma2 plugin, see reload.go
 }
 
 func New(cfg Config, defaults Settings, logger *log.Logger) (*App, error) {

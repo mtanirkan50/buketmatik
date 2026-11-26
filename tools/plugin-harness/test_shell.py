@@ -1525,7 +1525,7 @@ class EpgKeyTest(Base):
         import plugin
         # The catalog's folder has no event info entry: Hotkey numbers
         # entries per folder, and buttons given to the catalog keep theirs.
-        self.assertEqual([p.where for p in plugin.Plugins()], ["pluginmenu", "extensionsmenu", "sessionstart"])
+        self.assertEqual([p.where for p in plugin.Plugins()], ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"])
         epg_plugin = load_source("buketmatik_epg_plugin", os.path.join(harness.ROOT, "plugin", "BuketMatikEPG", "plugin.py"))
         entries = epg_plugin.Plugins()
         self.assertEqual([p.where for p in entries], ["eventinfo"])

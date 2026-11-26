@@ -25,12 +25,14 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_library, ui_theme as T
+    from .timers import connect as connect_timer
     from .catalog_state import playback_url, service_type
     from .i18n import N_, _
     from .ui_models import MOVED, ListModel
     from .ui_widgets import WidgetState, clipped, color, days_text, font, hhmm, length_text, move, on_air, progress, span_text, visible
 except (ImportError, ValueError):
     import ui_api
+    from timers import connect as connect_timer
     import ui_library
     import ui_theme as T
     from catalog_state import playback_url, service_type
@@ -147,7 +149,7 @@ class GuideScreen(Screen):
             self["t_%d" % i] = Label("")
             self["n_%d" % i] = Label("")
         self.timer = eTimer()
-        self.timer.callback.append(self.minute)
+        self.timer_conn = connect_timer(self.timer, self.minute)
         context = ["BuketMatikActions"] if _plugin().load_keymap() else ["OkCancelActions", "DirectionActions", "ChannelSelectBaseActions",
                                                                          "ColorActions", "EPGSelectActions"]
         handlers = {"ok": self.key_ok, "back": self.close, "cancel": self.close, "info": self.close,

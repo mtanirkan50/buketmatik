@@ -130,6 +130,14 @@ func SetOverride(lang string) {
 	override = Normalize(lang)
 }
 
+// Override is the language fixed by SetOverride, "" when the receiver's
+// menu language is followed.
+func Override() string {
+	mu.Lock()
+	defer mu.Unlock()
+	return override
+}
+
 // Lang is the current interface language.
 func Lang() string {
 	mu.Lock()

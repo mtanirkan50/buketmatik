@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1117" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <title>BuketMatik</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -12,14 +12,18 @@
   <link rel="icon" href="icon-192.png" sizes="192x192">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
+  <!-- The theme chosen on this device, before the first paint. -->
+  <script>try { var m = localStorage.getItem('theme'); if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; } catch (e) {}</script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img class="brand-mark" src="icon.svg" alt=""><span>BuketMatik</span></div>
+    <a class="brand" href="#/home"><img class="brand-mark" src="icon.svg" alt=""><span>BuketMatik</span></a>
     <div id="box-status" class="box-status"></div>
+    <button id="theme-toggle" class="icon-btn theme-toggle" type="button"></button>
   </header>
   <!-- English here; app.js translates these labels at startup. -->
   <nav class="nav">
+    <a href="#/home" data-tab="home" data-icon="home">Overview</a>
     <a href="#/channels" data-tab="channels" data-icon="tv">Channels</a>
     <a href="#/lists" data-tab="lists" data-icon="list">My lists</a>
     <a href="#/sources" data-tab="sources" data-icon="link">Playlists</a>

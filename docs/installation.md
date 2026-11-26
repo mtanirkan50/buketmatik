@@ -1,202 +1,225 @@
 # Installation and setup
 
-[Back to the README](../README.md) · [Features and remote control](features.md) · [Development](development.md)
-
-## Choose a receiver and version
-
-The tested configuration is **Dreambox DM520 with OpenHDF 6.4 build 137**, Linux 3.4, Python 2.7.15 and the FullHDLine 1920×1080 skin. This is a compatibility baseline, not a recommendation to replace a working receiver image.
-
-Download **0.11.2** from [GitHub Releases](https://github.com/mtanirkan50/buketmatik/releases/tag/v0.11.2), or build it from source with `make ipk` (DM520) or `make ipk-vuuno4kse` (Vu+) using Go 1.26.10 or newer. The older GitHub release **0.6.0 does not include the DM520 startup fixes, TV catalog or catch-up**. Check the version before installing a downloaded package.
-
-The default package contains a **Linux MIPS little-endian, soft-float** executable. Its `_all.ipk` filename and `Architecture: all` package field do not make it a universal binary. Other MIPS Enigma2 receivers and images are unverified. A separate ARMv7 package targets **Vu+ Uno 4K SE / openATV 7.5**; see below. Other ARM/ARM64 receivers, stock DreamOS and other package managers are unverified.
-
-The plugin supports Python 2.7 and Python 3 in the test harness. Python 3 tests do not certify a particular receiver or image. Full HD 1920×1080 is tested on DM520 and HD 1280×720 on the maintainer's Vu+ Uno 4K SE setup. Other receiver/image combinations remain unverified.
+[Back to the README](../README.md) · [config.xml](config-xml.md) · [Features and remote control](features.md) · [Development](development.md)
 
 ## Requirements
 
-- A compatible receiver connected to your home network, with `opkg` and OpenWebif.
-- A browser on a tablet, phone or computer on the same network.
-- Your provider's M3U playlist, Xtream credentials, or Stalker/Ministra portal credentials.
-- EPGImport if you want programme information in the native Enigma2 channel list and infobar.
-- A FAT32 USB drive for installation from the receiver menus, or SSH access for network installation.
+- An Enigma2 receiver in your home network, with an **opkg** image (OpenATV, OpenPLi, VTi, OpenViX, OpenBH, Egami, PurE2, OpenHDF, …; Python 2.7 or 3) or Dreambox **DreamOS** (dpkg/apt, systemd).
+- A **MIPS** (little-endian), **32-bit ARM** (ARMv7) or **64-bit ARM** processor and Linux 3.2 or newer (`uname -r`) — practically every Enigma2 image of the last decade.
+- About 12 MB of free flash.
+- SSH or Telnet access as root for the one-line installer (PuTTY on Windows), or a USB stick / FTP for the manual installation.
+- A browser on a phone, tablet or computer in the same network.
+- Your provider's M3U playlist, Xtream login or Stalker/Ministra portal address and MAC.
+- Recommended: **OpenWebif** (reloads the channel lists; without it the BuketMatik plugin does it), **EPGImport** (programme guide in the channel list and infobar), **ServiceApp** (players 5001/5002).
 
-BuketMatik runs a local HTTP service on port **8088** without a login. Keep it on a trusted home network; do not forward that port to the internet. Provider credentials and uploaded playlists are stored on the receiver in `/etc/buketmatik/`. Redact credentials, MAC addresses and stream URLs when sharing logs or screenshots.
+## Install with the installer
 
-## Install the package
+Log in to the receiver as root and run:
 
-Download the IPK matching your receiver from [GitHub Releases](https://github.com/mtanirkan50/buketmatik/releases/tag/v0.11.2), or build it from source. Both packages include the same catalog and plugin artwork:
+```sh
+wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh
+```
 
-| Receiver | Package | CPU |
+or with curl:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh
+```
+
+The installer
+
+1. checks that it runs as root and finds **opkg** or **dpkg**;
+2. reads the CPU with `uname -m` (`mips*` → mipsel; `armv6*`, `armv7*`, `armv8l` → ARMv7; `aarch64` → ARM64) and, on DreamOS, the architecture dpkg accepts (`dpkg --print-architecture`);
+3. downloads `https://github.com/mtanirkan50/buketmatik/releases/latest/download/<package>` with curl or wget, and compares it with the release's `SHA256SUMS`;
+4. installs it: `opkg update` (so the recommended ServiceApp and EPGImport can come from the feed) and `opkg install --force-reinstall`, or `dpkg -i` (with `apt-get -f install` if dpkg needs help);
+5. prints the web address and where the password is.
+
+Run it again at any time to update to the latest release. Afterwards **restart the GUI** (Menu → Standby/Restart → Restart GUI) so that Enigma2 loads the plugin.
+
+Options, set before `sh`:
+
+| Variable | Effect |
+| --- | --- |
+| `BUKETMATIK_VERSION=1.0.0` | install this release instead of the latest |
+| `BUKETMATIK_BASE_URL=http://…/` | download the packages and `SHA256SUMS` from this folder (a local mirror) |
+
+For example `wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | BUKETMATIK_VERSION=1.0.0 sh`.
+
+### Old images and certificates
+
+- **No https in wget.** The busybox `wget` of older images cannot open `https://` addresses (`not an http or ftp url`, missing `ssl_client`), and GitHub only serves those. The installer detects this and explains the two ways out: install a downloader with https support from the image's feed (`opkg update && opkg install wget`, or `curl`) and run the installer again — or use the [manual installation](#manual-installation) from a computer.
+- **Outdated CA certificates.** If curl or wget cannot verify GitHub's certificate, the installer prints a warning and downloads again **without verification** (`curl -k` / `wget --no-check-certificate`). The package is still compared with `SHA256SUMS`, which protects against damaged downloads but not against a tampered connection, because that file comes the same way. When that matters, download the package and `SHA256SUMS` on a computer, check them there and install manually.
+
+## Which package?
+
+| Image | Receiver CPU (`uname -m`) | Package |
 | --- | --- | --- |
-| Dreambox DM520 / OpenHDF 6.4 | `buketmatik_0.11.2_all.ipk` | MIPS little-endian, soft-float |
-| Vu+ Uno 4K SE / openATV 7.5 | `buketmatik_0.11.2_vuuno4kse.ipk` | 32-bit ARMv7 |
+| opkg images | `mips` | `buketmatik_mipsel.ipk` |
+| opkg images | `armv7l`, `armv6l`, `armv8l` | `buketmatik_armv7.ipk` |
+| opkg images | `aarch64` | `buketmatik_aarch64.ipk` |
+| DreamOS | `mips` (DM520, DM525, DM820, DM7080) | `buketmatik_mipsel.deb` |
+| DreamOS | `armv7l` (DM900, DM920) | `buketmatik_armhf.deb` |
+| DreamOS | `aarch64` (Dreambox One, Two) | `buketmatik_arm64.deb` |
 
-Download `SHA256SUMS` alongside the IPK. On Linux run `sha256sum --ignore-missing -c SHA256SUMS`; on macOS run `shasum -a 256 -c SHA256SUMS` after downloading all listed assets. On Windows use `Get-FileHash .\buketmatik_0.11.2_all.ipk -Algorithm SHA256` (substitute the Vu+ filename as needed) and compare it with the matching line in `SHA256SUMS`.
+The opkg packages declare `Architecture: all`, which every opkg accepts whatever name the image gives its CPU (`mips32el`, `cortexa15hf-neon-vfpv4`, `vuzero4k`, …); the program inside decides the CPU. Installing the package of another CPU stops with a message naming the right one. On a 64-bit ARM kernel the ARMv7 package works as well. DreamOS's dpkg only accepts its own architecture (`dpkg --print-architecture`).
 
-### USB drive
+All packages are called `enigma2-plugin-extensions-buketmatik` and contain the same plugin; the `.deb` adds a systemd unit.
 
-1. Copy `buketmatik_<version>_all.ipk` to the root of a FAT32 USB drive.
-2. Connect it to the receiver.
-3. Open **Menu → Setup → Software management → Install local extension**. Some images have an extra **Software** submenu.
-4. Select the USB drive and the BuketMatik package, then confirm installation.
-5. Accept the **GUI restart** so Enigma2 discovers the plugin.
+## Manual installation
 
-For a more detailed Windows walkthrough, see the [printable HTML guide](install-windows.html) or [PDF guide](BuketMatik-install-Windows.pdf). Menu names vary between images. BuketMatik's application interface currently uses Russian labels; the English names in these guides explain their meaning.
+Download the package from the table above and `SHA256SUMS` from the [latest release](https://github.com/mtanirkan50/buketmatik/releases/latest). Check the file: on Linux `sha256sum --ignore-missing -c SHA256SUMS`, on macOS `shasum -a 256 -c SHA256SUMS` (ignore the lines of files you did not download), on Windows `Get-FileHash .\buketmatik_armv7.ipk -Algorithm SHA256` and compare with the matching line.
 
-### SSH from a source checkout
+### opkg images from a USB stick
 
-With Go 1.26.10+ installed on your computer:
+1. Copy the `.ipk` to the root of a FAT32 USB stick and connect it to the receiver.
+2. Open **Menu → Setup → Software management → Install local extension** (OpenATV; other images: *Software management → Install local IPK*, *Plugin browser → green → local*, …).
+3. Select the stick and the BuketMatik package and confirm.
+4. Restart the GUI when asked.
 
-```sh
-make deploy HOST=192.168.1.45
-```
+### opkg images over SSH or FTP
 
-Replace the example address with your receiver's IP or hostname. This builds the current package, copies it over SSH and installs it. The default hostname is `dm520.fritz.box`. SSH compatibility options for the old Dropbear server are configured in the Makefile.
-
-### Manual installation
-
-Download the matching release package, or build it with `make ipk` for DM520. Copy it to `/tmp` using your preferred transfer tool, then run on the receiver:
+Copy the package to `/tmp` (FTP with FileZilla, `scp`, or from the USB stick) and run:
 
 ```sh
-opkg install /tmp/buketmatik_0.11.2_all.ipk
+opkg install /tmp/buketmatik_armv7.ipk
 ```
 
-The service starts immediately and on subsequent boots. Restart the Enigma2 GUI to load the plugin. Installing over an earlier version retains playlists and lists; back up `/etc/buketmatik/` and `/etc/enigma2/` before upgrading.
+The service starts at once and at every boot (`/etc/init.d/buketmatik`). Restart the GUI to load the plugin.
 
-### Vu+ Uno 4K SE / openATV 7.5
+### DreamOS
 
-This target is for the **32-bit ARMv7** Uno 4K SE (`vuuno4kse`). The reference receiver reports openATV 7.5 dated 29 December 2024, with the MetrixHD 1280×720 skin. The maintainer has confirmed testing on this receiver. HD assets are included. This does not certify other Vu+ models, images, codecs or provider streams. You do not need to reflash openATV to try the package.
-
-Build `buketmatik_0.11.2_vuuno4kse.ipk` using Go 1.26.10 or newer. The prebuilt package is available from [GitHub Releases](https://github.com/mtanirkan50/buketmatik/releases/tag/v0.11.2):
+Copy the `.deb` to `/tmp` and run:
 
 ```sh
-make ipk-vuuno4kse
+dpkg -i /tmp/buketmatik_armhf.deb
 ```
 
-Use **`dist/buketmatik_0.11.2_vuuno4kse.ipk`**. The `_all.ipk` file is the Dreambox MIPS build and cannot run on this Vu+. ARM and MIPS binaries are built into separate paths, and both IPKs can coexist in `dist/`. The ordinary `make deploy` still targets DM520/MIPS, even if you change `HOST`; it does not select the ARM package.
+On DreamOS the service runs as the systemd unit `buketmatik.service` (`systemctl status buketmatik`); `/etc/init.d/buketmatik` forwards to systemctl, so the plugin's restart button works the same. Restart the GUI (`systemctl restart enigma2`, or from the menu) to load the plugin.
 
-For USB installation, copy the `_vuuno4kse.ipk` file to a FAT32 drive and follow the local-extension steps above. For SSH installation, copy that file to the receiver's `/tmp/` and run:
+### Updating and moving from Dreaminator
 
-```sh
-opkg install /tmp/buketmatik_0.11.2_vuuno4kse.ipk
-```
+Installing a newer package over an older one keeps playlists, lists and settings (they live in `/etc/buketmatik/`). For safety, back up `/etc/buketmatik/` and `/etc/enigma2/` before an update.
 
-Restart the **Enigma2 GUI** from the receiver's menu. Open **Plugins → BuketMatik**, then use the shown address on your phone/tablet (`http://<receiver-address>:8088`). OpenWebif is required; install EPGImport if you want the guide in native bouquets/infobar. Before updating an existing installation, back up `/etc/buketmatik/` and `/etc/enigma2/` as described above.
-
-After installing or updating, check:
-
-1. The web interface opens and reports version `0.11.2`.
-2. The TV catalog fits the 1280×720 screen; arrows, OK, Back and color keys work.
-3. A known live channel plays, and Back returns to the catalog correctly. If your provider has VOD, also test opening a movie/episode and returning from it.
-4. **Send to TV** creates the expected bouquet; test EPG import if EPGImport is installed.
-5. After a normal receiver reboot, the web service starts again.
-
-If the package is rejected for architecture, collect `opkg print-architecture` and `uname -m`; do not bypass the architecture check. If it installs but does not start, collect `/tmp/buketmatik.log` and the output of `/usr/bin/buketmatik -version`. If the TV interface fails, include the Enigma2 crash log when available. Redact provider credentials and URLs.
+BuketMatik was called **Dreaminator** before. Its package (`dreaminator`) is replaced automatically: BuketMatik stops and disables the old service, which would otherwise block port 8088, and copies `/etc/dreaminator/` to `/etc/buketmatik/` once if BuketMatik has no settings yet. The old folder is kept; old `userbouquet.dreaminator_*` lists are removed at the next **Send to TV**.
 
 ## Open BuketMatik
 
-1. On the TV, open **Menu → Plugins → BuketMatik**. Scan the QR code in **Settings**, or enter `http://<receiver-address>:8088` in your browser.
-2. Bookmark the page. On Android Chrome, **Add to Home screen** creates a convenient app shortcut.
-3. Prefer a stable local hostname, such as `http://dm520.fritz.box:8088`, or reserve the receiver's IP in your router. The plugin's QR code uses the current IP.
+1. On the TV, open **Menu → Plugins → BuketMatik**: it shows the address, a QR code and the login.
+2. On the phone, tablet or computer, open `http://<receiver-address>:8088` (or scan the QR code).
+3. Log in as **admin** with the password from `/etc/buketmatik/web-password` (`cat /etc/buketmatik/web-password`). The password is created at the first start; to change it, write a new one into the file and run `/etc/init.d/buketmatik restart`.
+4. Bookmark the page. Reserve the receiver's IP address in your router, so the bookmark keeps working.
 
-If no sources exist, BuketMatik opens the settings/status screen first. After adding a source, the TV catalog is available without creating a bouquet.
+Requests from the receiver itself (the plugin, EPGImport, the player) need no password. Keep port 8088 in your home network and do not forward it to the internet. Provider logins are stored on the receiver in `/etc/buketmatik/`; remove them from logs and screenshots before you share them.
 
-## From a playlist to your TV channel list
+## From a playlist to your channel list
 
-1. Open **Playlists → Add** and choose M3U URL, M3U file, Xtream or Stalker.
-2. For a portal, enter the address and MAC supplied by your provider. Add login, password, serial number and Device ID only if required by that provider.
-3. Open **Choose groups and channels**. Use a star to add a channel to a list, or turn an entire group into a separate list.
+1. Open **Playlists → Add** and choose M3U link, M3U file, Xtream or Stalker.
+2. For a portal, enter the address and the MAC from your provider. Login, password, serial number and device ID only if the provider requires them.
+3. Open **Choose groups and channels**. Star a channel to add it to a list, or turn a whole group into its own list.
 4. Reorder lists and channels by dragging them in **My lists**.
-5. Select **Send to TV**. The lists appear as ordinary Enigma2 bouquets alongside your existing channels without a GUI restart.
+5. Press **Send to TV**. The lists appear as ordinary Enigma2 bouquets next to your existing channels, without a GUI restart.
 
-Adding a playlist alone does not create bouquets. The TV catalog and bouquet selection are independent. Movies and series never become live TV bouquet entries.
+Instead of steps 1–3 you can load a [config.xml](config-xml.md) under **Settings → Settings file**, or copy it to `/etc/buketmatik/config.xml`.
 
-BuketMatik refreshes playlists and guides at **04:00** and sends pending list changes to TV. Leave the receiver powered in standby for scheduled updates. After a full power-off, it catches up when started again.
+BuketMatik refreshes playlists and guides every night (04:00 by default) and sends pending changes to the TV. Leave the receiver in standby for that; after a full power-off it catches up at the next start.
+
+### How the lists are reloaded
+
+After writing the bouquets, BuketMatik asks Enigma2 to re-read them:
+
+1. through OpenWebif: `http://127.0.0.1/api/servicelistreload?mode=2`;
+2. where that page does not exist (DreamOS, older images with the classic WebInterface): `http://127.0.0.1/web/servicelistreload?mode=2`;
+3. where neither works — no web interface installed, or a password on it — the BuketMatik plugin inside Enigma2 reloads the lists itself. It starts with the GUI, asks the service every few seconds whether a reload is due, and then calls Enigma2's own `reloadServicelist()` and `reloadBouquets()`.
+
+So nothing has to be set up. If OpenWebif has a password and you want the zap and status functions of the web interface too, enter it under **Settings → Receiver connection**.
 
 ## Programme guide
 
-BuketMatik reads XMLTV `.xml` and `.gz`, including multiple URLs in priority order. It matches `tvg-id`, channel name and `tvg-name`, and applies `tvg-shift`. Xtream and Stalker can supply provider EPG automatically when no custom EPG URL is set.
+BuketMatik reads XMLTV `.xml` and `.gz` guides, also several in order of priority, and matches them by `tvg-id`, channel name and `tvg-name` (with `tvg-shift`). Xtream and Stalker sources bring their own guide when no XMLTV link is set.
 
-For the native receiver EPG, after your first **Send to TV**:
+For the guide in the receiver's channel list and infobar, after the first **Send to TV**:
 
-1. Install **EPGImport / EPG-Importer** through **Plugins → Download → Extensions** if needed.
+1. Install **EPGImport / EPG-Importer** (Plugins → Download → Extensions) if it is missing; on opkg images the BuketMatik package already asks for it.
 2. Open EPG-Importer and press **blue** for **Sources**.
-3. Ensure **BuketMatik** is selected, then save with **green**.
-4. Enable automatic import at **05:00**, after BuketMatik's overnight refresh.
-5. Run a manual import with **yellow** to populate the guide immediately.
+3. Make sure **BuketMatik** is selected and save with **green**.
+4. Turn on the automatic import at **05:00**, after BuketMatik's nightly refresh.
+5. Start an import with **yellow** to fill the guide right away.
 
-On **openATV 7.5**, EPGImport is hidden from the Plugin Browser by default. Open **Menu → Setup → EPG → EPG-Importer** (Russian: **Меню → Настройка → ТВ-гид → Импортер EPG**). Enable **Show EPG-Importer in plugins list** and save if you want it in the Plugin Browser. BuketMatik exports full IPTV service references so this image's EPGImport validation accepts the synthetic channel IDs; the stream URLs are not fetched during EPG import.
+On openATV, EPG-Importer is hidden from the plugin browser by default: **Menu → Setup → EPG → EPG-Importer**, where **Show EPG-Importer in plugins list** brings it back.
 
-The TV catalog also has its own guide. Selected channels use the filtered XMLTV file; other M3U channels use a compact 36-hour index; Xtream/Stalker short guides are fetched on demand and cached for 15 minutes. The catalog does not require channels to be in bouquets. Manual EPG matching and `.xz` guides are not implemented.
+The TV catalog has its own guide and needs no EPGImport.
+
+## Players
+
+`<streamtype>` in [config.xml](config-xml.md) or **Settings → Player on the receiver** chooses the Enigma2 player for the IPTV bouquets: `4097` (GStreamer, always available), `5001` (ServiceApp gstplayer) or `5002` (ServiceApp exteplayer3). Without ServiceApp BuketMatik uses 4097, whatever is set.
 
 ## Existing receiver bouquets
 
-Open **My lists → Receiver bouquets** to view bouquets created by OpenWebif or another plugin. Rename, reorder or remove entries in a draft, then choose **Save to TV** for that bouquet. These drafts are separate from BuketMatik's **Send to TV** and overnight synchronization.
+**My lists → Receiver bouquets** shows bouquets made by OpenWebif or other plugins. Rename, reorder or remove entries in a draft, then **Save to TV** for that bouquet. A revision check refuses to save over a file another plugin changed meanwhile; **Undo** restores the last save. Deleted bouquets can be recovered from `/etc/buketmatik/receiver-undo/`.
 
-Original service references and markers are preserved. A revision check rejects stale saves after another plugin changes a file. **Undo** restores the last save while the file remains unchanged. Prefer **Create copy** when a provider plugin regularly regenerates its own bouquets.
+## Optional TMDB descriptions
 
-Deleting a receiver bouquet removes it immediately from `bouquets.tv` and `/etc/enigma2/`. Recovery snapshots remain in `/etc/buketmatik/receiver-undo/` as `deleted-<file>-<hash>` and `index-<hash>`. A deleted BuketMatik list disappears from TV after **Send to TV**.
+Under **Settings → TMDB descriptions and posters**, enter your own [TMDB v3 API key](https://www.themoviedb.org/settings/api) and choose the language. TMDB then supplies titles, descriptions, ratings and pictures for the films and series of Stalker portals. Playback does not depend on it.
 
-## Optional TMDB metadata
+## Catch-up
 
-In **Settings → TMDB descriptions and posters**, enter your own [TMDB v3 API key](https://www.themoviedb.org/settings/api), choose a metadata language and test the connection. The key is stored on the receiver, masked in the interface and omitted from state responses and logs. You can disable the integration or delete the key.
+Select an IPTV channel in a bouquet, press **Menu** and choose **BuketMatik catch-up** (on images without that menu hook the same entry is added to the channel-list menu). **CH− / CH+** change the day; **OK** plays a past programme. The EPG key can open it too: on OpenHDF/OpenATV assign **Plugins/Extensions/BuketMatikEPG/1** under **Menu → Setup → Remote control → HotKey settings → EPG/Guide**. Catch-up needs M3U archive attributes from the provider; Xtream and Stalker archives are planned.
 
-TMDB supplies localized titles, descriptions, genres, ratings, cast, backdrops and episode information. Provider data remains the fallback. Playback does not depend on TMDB. Ambiguous matches can be corrected or reset in the web interface.
+## Service control and log
 
-*This product uses the TMDB API but is not endorsed or certified by TMDB.*
+```sh
+/etc/init.d/buketmatik restart      # opkg images (DreamOS: forwards to systemctl)
+systemctl status buketmatik         # DreamOS
+tail -n 100 /tmp/buketmatik.log     # log, in RAM, cleared on reboot
+/usr/bin/buketmatik -version
+```
+
+The service leaves Enigma2 most of the memory: it limits its own heap to a fifth of the RAM (64–256 MB); set `GOMEMLIMIT` in the init script or unit to override.
 
 ## Troubleshooting
 
 <details>
 <summary>The web interface does not open</summary>
 
-Check the receiver's current IP under **Menu → Information → System information** and confirm that your browser uses `http://<address>:8088`. Both devices must be on the same network. An address beginning with `169.254` usually means the receiver did not obtain a network address. Wait for startup, then inspect the service over SSH:
+Find the receiver's address under **Menu → Information → Network** or in **Plugins → BuketMatik** and use `http://<address>:8088` from a device in the same network. An address starting with `169.254` means the receiver got no address from the router. Then restart the service and look at the log:
 
 ```sh
 /etc/init.d/buketmatik restart
 tail -n 100 /tmp/buketmatik.log
 ```
 
-If a home-screen shortcut stopped working after a power outage, update it to the new address or configure an IP reservation.
+The browser asks for a login: user `admin`, password from `/etc/buketmatik/web-password`.
 
 </details>
 
 <details>
-<summary>The plugin is missing or a stream fails</summary>
+<summary>The package does not install</summary>
 
-Restart the **Enigma2 GUI** after installation. A service restart alone does not reload the plugin or its keymap.
-
-Use the channel's stream check to inspect HTTP response time, container, codecs and download speed. A probe temporarily uses one provider connection and may interrupt viewing on a single-connection subscription. Container support does not guarantee codec support. Playback, seeking, subtitles and audio depend on the receiver image, player and provider. DM520 HEVC is specified only up to Full HD, not 4K; see the [manufacturer's quick guide](https://dreambox.de/download/Dreambox_DM520_QuickGuide_122016.pdf).
-
-On Linux 3.4, use a package built with Go 1.26.10+; the Go 1.26.0 build crashed at startup with `futexwakeup ... returned -89` during hardware testing.
+- *"this package is built for … receivers"*: you picked the package of another CPU. `uname -m` tells which one you need (table above), or use the installer.
+- DreamOS *"package architecture (…) does not match system"*: take the `.deb` matching `dpkg --print-architecture`.
+- Notices about `enigma2-plugin-systemplugins-serviceapp` or `enigma2-plugin-extensions-epgimport`: the image's feed does not have them (or `opkg update` was not run); BuketMatik still installs and uses the 4097 player.
+- The service does not start: `/usr/bin/buketmatik -version` must print the version. On very old MIPS kernels a build with an old Go version crashed (`futexwakeup … returned -89`); release packages are built with Go 1.26.10 or newer.
 
 </details>
 
 <details>
-<summary>Catch-up is missing or a recording does not start</summary>
+<summary>The plugin is missing, or the lists do not appear on the TV</summary>
 
-Catch-up currently works with supported M3U archive attributes. Xtream account and Stalker archive integrations are planned. A provider must actually retain the requested recording; an advertised archive is not a guarantee that every channel has one.
+Restart the **GUI** after installing: a service restart does not load the plugin. The plugin also reloads the lists on images without OpenWebif; until the GUI has been restarted once, the new lists appear at the next GUI start. A **Send to TV** error in the web interface shows what went wrong.
 
-BuketMatik accumulates past programme titles during overnight guide refreshes. A newly installed receiver cannot reconstruct days its EPG provider no longer supplies. Some providers make the latest few minutes available only after a delay. Sliding HLS archives may not support the native player's seeking controls. See the [roadmap](../ROADMAP.md) for hardware verification still outstanding.
+</details>
+
+<details>
+<summary>A channel does not play</summary>
+
+Use the channel's stream check in the web interface: it shows the response time, container, codecs and speed (it briefly uses one provider connection). Playback, seeking, subtitles and audio tracks depend on the receiver, the image, the player (4097/5001/5002) and the provider. Try another player under **Settings → Player on the receiver**.
 
 </details>
 
 ## Remove BuketMatik
 
 ```sh
-opkg remove buketmatik
+wget -qO- https://raw.githubusercontent.com/mtanirkan50/buketmatik/main/installer.sh | sh -s uninstall
 ```
 
-TV lists remain and can be removed with the remote. The original `bouquets.tv` is backed up alongside it as `bouquets.tv.buketmatik-backup`.
-
-## Catch-up from receiver channel lists
-
-The channel-list menu provides **Архив BuketMatik**: select an IPTV channel in a bouquet, press **Menu**, and choose that entry. It opens the selected channel, even when another channel is playing. **CH− / CH+** change days; **OK** plays a past programme or restarts the current one. **Back** closes the player to the same guide row; another **Back** returns to the channel list. Future programmes and channels without catch-up show an explanation. This entry uses the native openATV hook and a compatible menu adapter on OpenHDF.
-
-The existing EPG-button shortcut is also included. On OpenHDF, open **Menu → Setup → Remote Control → HotKey Settings → Epg/Guide** and select the BuketMatik programme/archive entry in the EPG plugins group. Its registered action is `Plugins/Extensions/BuketMatikEPG/1`. Menu names depend on the image and language.
-
-On a playlist channel with catch-up, EPG opens BuketMatik's guide. OK plays a past recording; Back returns to live TV. Satellite services, channels without an archive and request errors use the receiver's native EPG. The same entry is available in the programme information menu (**Info → Menu**), focused on the selected event.
-
-The native fallback defaults to `Infobar/openSingleServiceEPG`. If the previous EPG action was different, record `config.misc.hotkey.epg` before changing it and configure that original action in `config.plugins.BuketMatik.epgnative` in `/etc/enigma2/settings`. Edit only with the GUI stopped (`init 4` before editing, `init 3` afterwards). Restore the original Epg/Guide action in HotKey Settings to undo the binding.
-
-The EPG entry has its own `plugin/BuketMatikEPG` folder so OpenHDF's per-folder numbering does not replace existing catalog hotkeys. Restart the GUI after installing a new plugin or keymap.
+or `opkg remove enigma2-plugin-extensions-buketmatik` (DreamOS: `dpkg -r enigma2-plugin-extensions-buketmatik`). The service and the plugin are removed; the settings stay in `/etc/buketmatik/` (delete the folder to remove them too). The BuketMatik bouquets stay in the channel list until you delete them with the remote; the original `bouquets.tv` was backed up as `bouquets.tv.buketmatik-backup`.

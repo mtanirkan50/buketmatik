@@ -15,6 +15,16 @@ DAEMON=/usr/bin/buketmatik
 PIDFILE=/var/run/buketmatik.pid
 LOG=/tmp/buketmatik.log
 ARGS="-listen :8088 -data /etc/buketmatik -log $LOG"
+UNIT=/lib/systemd/system/buketmatik.service
+
+# DreamOS runs the service with systemd (Debian package): this script then
+# only forwards, so the plugin's restart button and SSH users manage the
+# same process.
+if [ -f "$UNIT" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  case "$1" in
+    start|stop|restart|force-reload) exec systemctl "$1" buketmatik.service ;;
+  esac
+fi
 
 case "$1" in
   start)

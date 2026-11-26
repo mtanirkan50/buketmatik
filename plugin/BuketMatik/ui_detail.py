@@ -19,6 +19,7 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_library, ui_theme as T, ui_trace
+    from .timers import connect as connect_timer
     from .i18n import N_, _
     from .ui_images import ImageLoader
     from .ui_models import ListModel, PagedList
@@ -26,6 +27,7 @@ try:
     from .catalog_state import playback_url
 except (ImportError, ValueError):
     import ui_api
+    from timers import connect as connect_timer
     import ui_library
     import ui_theme as T
     import ui_trace
@@ -154,7 +156,7 @@ class DetailScreen(Screen):
             self["castr_%d" % i] = Label("")
         add_cell_components(self, "still", 0)
         self.still_timer = eTimer()
-        self.still_timer.callback.append(self.load_still)
+        self.still_timer_conn = connect_timer(self.still_timer, self.load_still)
         self.still_key = None
         self["backdrop"] = Pixmap()
         add_cell_components(self, "d", 0)
@@ -175,9 +177,9 @@ class DetailScreen(Screen):
             for name in ("en_%d", "et_%d", "ed_%d"):
                 self[name % i] = Label("")
         self.backdrop_timer = eTimer()
-        self.backdrop_timer.callback.append(self.load_backdrop)
+        self.backdrop_timer_conn = connect_timer(self.backdrop_timer, self.load_backdrop)
         self.season_timer = eTimer()
-        self.season_timer.callback.append(self.open_season)
+        self.season_timer_conn = connect_timer(self.season_timer, self.open_season)
         try:
             from . import plugin
         except (ImportError, ValueError):

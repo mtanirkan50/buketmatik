@@ -31,6 +31,8 @@ func New(a *app.App, static fs.FS) http.Handler {
 	s.catalogRoutes(mux)
 	s.libraryRoutes(mux)
 	s.tmdbRoutes(mux)
+	s.configRoutes(mux)
+	s.reloadRoutes(mux)
 
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.View())
