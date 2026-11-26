@@ -1,12 +1,17 @@
 package app
 
 import (
+	"errors"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"buketmatik/internal/i18n"
 )
 
 func configApp(t *testing.T) (*App, string) {
@@ -64,6 +69,127 @@ func TestLoadConfigFileRefusesMistakes(t *testing.T) {
 		if _, statErr := os.Stat(a.cfg.ConfigFile); !os.IsNotExist(statErr) {
 			t.Fatalf("%s: a refused file was saved", name)
 		}
+	}
+}
+
+// waitRefreshed waits for the refresh UpdateSource starts in the background.
+func waitRefreshed(t *testing.T, a *App, id string, after *time.Time) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		a.mu.Lock()
+		s := a.source(id)
+		done := s != nil && !s.Refreshing && s.UpdatedAt != nil && (after == nil || s.UpdatedAt.After(*after))
+		a.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the playlist was not refreshed")
+}
+
+// Automatic lists set by hand on the tablet work like the ones from
+// config.xml, change at once and travel in the exported settings file.
+func TestAutomaticListsSetByHand(t *testing.T) {
+	a, dir := configApp(t)
+	in := SourceInput{Name: "Hand", Type: "m3u", URL: writePlaylist(t, dir, providerList),
+		Auto: &AutoInput{Enabled: true, Prefix: "IPTV", Include: "TR*", Exclude: "*Adult*"}}
+	src, err := a.AddSource(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRefreshed(t, a, src.ID, nil)
+	want := []string{"IPTV - TR | Ulusal: TRT 1, Show TV", "IPTV - TR | Spor: beIN Sports 1"}
+	if got := bouquetNames(a); !slices.Equal(got, want) {
+		t.Fatalf("automatic lists %q, want %q", got, want)
+	}
+	exported, err := ParseProvision(a.ExportConfig())
+	if err != nil || len(exported.Suppliers) != 1 {
+		t.Fatalf("%v %+v", err, exported)
+	}
+	if s := exported.Suppliers[0]; s.AllBouquet != "1" || s.BouquetPrefix != "IPTV" || s.IncludeGroups != "TR*" || s.ExcludeGroups != "*Adult*" {
+		t.Fatalf("exported %+v", s)
+	}
+
+	// Without "Auto" (an older page) the lists stay; switched off they go.
+	a.mu.Lock()
+	before := *a.source(src.ID).UpdatedAt
+	a.mu.Unlock()
+	in.Auto = nil
+	if _, err := a.UpdateSource(src.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if len(bouquetNames(a)) != 2 {
+		t.Fatalf("lists changed without Auto: %q", bouquetNames(a))
+	}
+	waitRefreshed(t, a, src.ID, &before)
+	before = time.Now()
+	in.Auto = &AutoInput{Enabled: false}
+	if _, err := a.UpdateSource(src.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := bouquetNames(a); len(got) != 0 {
+		t.Fatalf("lists left after switching off: %q", got)
+	}
+	waitRefreshed(t, a, src.ID, &before)
+}
+
+// The language chosen in the web interface goes into config.xml, where the
+// TV plugin reads it; the rest of the file is kept and not applied again.
+func TestLanguageChosenByHand(t *testing.T) {
+	a, dir := configApp(t)
+	defer i18n.SetOverride("")
+	url := writePlaylist(t, dir, providerList)
+
+	// No settings file yet: one with just the language.
+	if err := a.SetLanguage("de"); err != nil {
+		t.Fatal(err)
+	}
+	if i18n.Override() != "de" {
+		t.Fatalf("override %q", i18n.Override())
+	}
+	if data, _ := os.ReadFile(a.cfg.ConfigFile); !strings.Contains(string(data), "<language>de</language>") {
+		t.Fatalf("config.xml: %s", data)
+	}
+
+	file := "<?xml version=\"1.0\"?>\n<!-- <language>xx</language> stays a comment -->\n<config>\n  <language>auto</language>\n  <supplier><name>P</name><type>m3u</type><m3uurl>" +
+		url + "</m3uurl></supplier>\n</config>\n"
+	if err := a.LoadConfigFile([]byte(file)); err != nil {
+		t.Fatal(err)
+	}
+	a.Wait()
+	// A playlist edited on the tablet after the file was loaded.
+	a.mu.Lock()
+	a.st.Sources[0].EPGURL = "http://guide.example/epg.xml"
+	a.mu.Unlock()
+
+	if err := a.SetLanguage("tr"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(a.cfg.ConfigFile)
+	if want := strings.Replace(file, "<language>auto</language>", "<language>tr</language>", 1); string(data) != want {
+		t.Fatalf("config.xml changed beyond the language:\n%s", data)
+	}
+	// The watcher finds the file applied already: the tablet edit stays.
+	if _, err := a.Provision(data); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	epg := a.st.Sources[0].EPGURL
+	a.mu.Unlock()
+	if epg != "http://guide.example/epg.xml" || i18n.Override() != "tr" {
+		t.Fatalf("file applied again: epg %q, language %q", epg, i18n.Override())
+	}
+
+	if err := a.SetLanguage("auto"); err != nil || i18n.Override() != "" {
+		t.Fatalf("auto: %v %q", err, i18n.Override())
+	}
+	if err := a.SetLanguage("xx"); err == nil {
+		t.Fatal("an unknown language was taken")
+	}
+	os.WriteFile(a.cfg.ConfigFile, []byte("<config><language>de"), 0o600)
+	if err := a.SetLanguage("de"); !errors.Is(err, ErrBrokenConfigFile) {
+		t.Fatalf("broken file: %v", err)
 	}
 }
 

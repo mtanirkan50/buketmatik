@@ -28,6 +28,20 @@ type SourceInput struct {
 	Serial    string `json:"serial"`
 	DeviceID  string `json:"deviceId"`
 	DeviceID2 string `json:"deviceId2"`
+
+	// Auto sets the automatic lists; nil leaves them as they are.
+	Auto *AutoInput `json:"auto,omitempty"`
+}
+
+// AutoInput makes one list per provider group of a source and keeps them up
+// to date: what <allbouquet>, <bouquetprefix>, <includegroups> and
+// <excludegroups> do in config.xml. Groups are patterns with *, separated by
+// commas.
+type AutoInput struct {
+	Enabled bool   `json:"enabled"`
+	Prefix  string `json:"prefix"`
+	Include string `json:"include"`
+	Exclude string `json:"exclude"`
 }
 
 func validURL(u string) bool {
@@ -119,6 +133,12 @@ func applyInput(s *Source, in SourceInput) {
 	if stalkerFingerprint(*s) != before {
 		s.Stalker = nil
 	}
+	if in.Auto != nil {
+		s.AutoBouquets = in.Auto.Enabled
+		s.BouquetName = strings.TrimSpace(in.Auto.Prefix)
+		s.IncludeGroup = splitPatterns(in.Auto.Include)
+		s.ExcludeGroup = splitPatterns(in.Auto.Exclude)
+	}
 }
 
 func (a *App) UpdateSource(id string, in SourceInput) (*Source, error) {
@@ -139,6 +159,8 @@ func (a *App) UpdateSource(id string, in SourceInput) (*Source, error) {
 	}
 	applyInput(s, in)
 	delete(a.catalogs, id)
+	// New group rules apply to the channels already known at once.
+	a.syncAutoBouquetsLocked(id)
 	a.save()
 	cp := *s
 	cp.Stalker = nil // the portal token never leaves the receiver
@@ -265,9 +287,7 @@ func (a *App) RefreshSource(ctx context.Context, id string) error {
 		a.touch()
 	}
 	a.setChannels(id, res.Channels)
-	if src.Provisioned != "" {
-		a.syncAutoBouquetsLocked(id)
-	}
+	a.syncAutoBouquetsLocked(id)
 	if data, err := json.Marshal(res.Channels); err == nil {
 		if err := enigma.WriteFileAtomic(a.cachePath(id), data); err != nil {
 			a.log.Printf("could not save the channels: %v", err)

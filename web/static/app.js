@@ -69,9 +69,11 @@ const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
 // English is written in the code. Turkish and German come from
 // i18n/<lang>.json, keyed by the English text; counted phrases are keyed by
 // their English "other" form and hold {"one": …, "other": …} (or one string
-// for both). The language follows the receiver (GET /api/lang).
+// for both). The language follows the receiver (GET /api/lang) unless one
+// is chosen in Settings or the settings file (langOverride).
 const LOCALES = { en: 'en-GB', tr: 'tr-TR', de: 'de-DE' };
 let lang = 'en';
+let langOverride = '';
 let catalog = {};
 
 const fill = (text, vars) => (vars ? text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : text);
@@ -99,6 +101,7 @@ async function loadLanguage() {
     const res = await fetch('/api/lang');
     const info = res.ok ? await res.json() : {};
     const want = info.lang;
+    langOverride = info.override || '';
     const known = !Array.isArray(info.languages) || info.languages.includes(want);
     if (want && want !== 'en' && known && /^[a-z]{2,3}$/.test(want)) {
       const cat = await fetch(`i18n/${want}.json`);
@@ -762,7 +765,7 @@ const receiver = receiverUI({ h, api, icon, grip, makeSortable, go, render, toas
 // comes from the provider, so they are marked and not renamed or deleted here.
 function autoListHint(b) {
   const src = S.sources.find((s) => s.id === b.autoSource);
-  return t('Kept up to date automatically from “{source}” (config.xml); changes made here are replaced at the next refresh.', { source: src ? src.name : '' });
+  return t('Kept up to date automatically from “{source}”; changes made here are replaced at the next refresh. Which lists are made is set in the playlist (Playlists → Edit).', { source: src ? src.name : '' });
 }
 
 async function viewBouquets() {
@@ -886,9 +889,9 @@ function viewSources() {
       } catch (e) { fail(e); }
       refreshState().catch(() => {});
     });
-    // config.xml sources make their lists themselves: no "pick and send" advice.
+    // Sources with automatic lists make them themselves: no "pick and send" advice.
     const sendHint = s.autoBouquets
-      ? t('Set up by config.xml: one list per provider group is kept up to date automatically. Changes made here are replaced when config.xml changes.')
+      ? t('One list per channel group is kept up to date automatically; change which ones under “Edit”.')
       : s.provisioned
         ? `${t('Set up by config.xml: changes made here are replaced when config.xml changes.')} ${t('For a regular channel list, pick channels or groups and tap “Send to TV”.')}`
         : t('For a regular channel list, pick channels or groups and tap “Send to TV”.');
@@ -1044,6 +1047,32 @@ function sourceForm(existing) {
       : `${tn(found.length, 'Found a guide link in the playlist, so this field can stay empty.', 'Found guide links in the playlist, so this field can stay empty.')} ${t('If the provider changes the link, the new one is picked up automatically.')}`;
   };
   f.epgUrl.addEventListener('input', paintEpg);
+
+  // Automatic lists: the same as <allbouquet>, <includegroups>,
+  // <excludegroups> and <bouquetprefix> in the settings file.
+  const autoOn = !!(existing && existing.autoBouquets);
+  const auto = {
+    on: h('input', { type: 'checkbox', checked: autoOn }),
+    include: h('input', { type: 'text', value: existing ? (existing.includeGroups || []).join(', ') : '', placeholder: 'TR*, Sport*', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
+    exclude: h('input', { type: 'text', value: existing ? (existing.excludeGroups || []).join(', ') : '', placeholder: '*Adult*, *Radio*', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
+    prefix: h('input', { type: 'text', value: existing ? existing.bouquetName || '' : '', placeholder: t('For example: IPTV'), autocomplete: 'off' }),
+  };
+  const autoFields = h('div', { class: 'auto-fields' },
+    h('div', { class: 'field-row' },
+      h('div', { class: 'field' }, h('label', {}, t('Only these groups')), auto.include),
+      h('div', { class: 'field' }, h('label', {}, t('Leave out these groups')), auto.exclude)),
+    h('p', { class: 'hint' }, t('Separate several groups with commas; * stands for any text, for example TR* for every group that starts with TR. Leave “Only these groups” empty for all groups.')),
+    h('div', { class: 'field' }, h('label', {}, t('Name before each list (optional)')), auto.prefix,
+      h('p', { class: 'hint' }, t('For example “IPTV” gives lists named “IPTV - Sport”.'))));
+  autoFields.hidden = !autoOn;
+  auto.on.addEventListener('change', () => { autoFields.hidden = !auto.on.checked; });
+  const autoSection = h('details', { class: 'howto', open: autoOn },
+    h('summary', {}, t('Automatic lists')),
+    h('label', { class: 'check', style: 'margin-top:10px' }, auto.on,
+      h('span', {}, t('One list per channel group, kept up to date with every playlist update'))),
+    autoFields);
+  const autoBody = () => ({ enabled: auto.on.checked, include: auto.include.value, exclude: auto.exclude.value, prefix: auto.prefix.value });
+
   const seg = h('div', { class: 'segmented', role: 'tablist' });
   const paint = () => {
     seg.hidden = types.length < 2;
@@ -1075,11 +1104,11 @@ function sourceForm(existing) {
       ? {
         type, name: f.name.value, epgUrl: f.epgUrl.value, server: f.portal.value, mac: f.mac.value,
         username: f.slogin.value, password: f.spassword.value, serial: f.serial.value,
-        deviceId: f.deviceId.value, deviceId2: f.deviceId2.value,
+        deviceId: f.deviceId.value, deviceId2: f.deviceId2.value, auto: autoBody(),
       }
       : {
         type, name: f.name.value, url: f.url.value, server: f.server.value,
-        username: f.username.value, password: f.password.value, epgUrl: f.epgUrl.value,
+        username: f.username.value, password: f.password.value, epgUrl: f.epgUrl.value, auto: autoBody(),
       };
     try {
       if (type === 'file') {
@@ -1091,6 +1120,8 @@ function sourceForm(existing) {
           if (file) src = await upload(`/api/sources/${existing.id}/upload`, {}, file);
         } else {
           src = await upload('/api/sources/upload', { name: body.name, epgUrl: body.epgUrl }, file);
+          // The upload takes the file; the automatic lists follow.
+          if (body.auto.enabled) src = await api.put(`/api/sources/${src.id}`, { ...body, name: src.name });
         }
         close();
         toast(file ? t('File uploaded: {channels}', { channels: channelsWord(src.channelCount) }) : t('Saved'));
@@ -1116,7 +1147,8 @@ function sourceForm(existing) {
     xtreamFields,
     stalkerFields,
     h('div', { class: 'field' }, h('label', {}, t('Programme guide link (EPG)')), f.epgUrl, epgHint),
-    h('div', { class: 'field' }, h('label', {}, t('Name')), f.name)),
+    h('div', { class: 'field' }, h('label', {}, t('Name')), f.name),
+    autoSection),
   [h('button', { class: 'btn', onclick: () => close() }, t('Cancel')), save]);
   setTimeout(() => { if (type !== 'file') ({ m3u: f.url, xtream: f.server, stalker: f.portal })[type].focus(); }, 50);
 }
@@ -1229,6 +1261,7 @@ function viewSettings() {
   return h('section', {},
     h('div', { class: 'view-head' }, h('h1', {}, t('Settings'))),
     settingsFileCard(),
+    languageCard(),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Playback')),
       h('div', { class: 'field' }, h('label', {}, t('Player on the receiver')),
@@ -1689,8 +1722,8 @@ async function viewHome() {
       h('h2', {}, t('Quick start')),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist')),
-        h('button', { class: 'btn', onclick: () => pickSettingsFile() }, icon('upload'), t('Load settings file')),
-        !empty && h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Save current settings')))));
+        h('button', { class: 'btn', onclick: () => pickSettingsFile() }, icon('upload'), t('Import settings file')),
+        !empty && h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Export settings (download)')))));
 }
 
 // ---------------------------------------------------------------- settings file
@@ -1708,7 +1741,7 @@ function pickSettingsFile() {
       const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body: await file.text() });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error((data && data.error) || t('Error {status}', { status: res.status }));
-      toast(t('Settings loaded: the playlists are refreshed and sent to the TV.'));
+      toast(t('Settings imported: the playlists are refreshed and sent to the TV.'));
       await refreshState();
     } catch (e) { fail(e); }
   });
@@ -1718,12 +1751,31 @@ function pickSettingsFile() {
 
 function settingsFileCard() {
   return h('div', { class: 'card section-card' },
-    h('h2', {}, t('Settings file')),
-    h('p', { class: 'hint' }, t('One file sets up playlists, automatic lists, the player and the language. Save this receiver’s setup and load it on the next receiver.')),
+    h('h2', {}, t('Settings file (import / export)')),
+    h('p', { class: 'hint' }, t('Export downloads all playlists, automatic lists and settings of this receiver as buketmatik-config.xml. Import it on the next receiver, or here after editing it.')),
+    h('p', { class: 'hint' }, t('Everything can also be entered by hand on these pages. An import adds and updates the playlists in the file; playlists added by hand stay.')),
     h('p', { class: 'hint warn-text' }, t('The file contains MAC addresses and passwords: keep it private.')),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn btn-primary', onclick: () => pickSettingsFile() }, icon('upload'), t('Load settings file')),
-      h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Save current settings'))));
+      h('a', { class: 'btn btn-primary', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Export (download)')),
+      h('button', { class: 'btn', onclick: () => pickSettingsFile() }, icon('upload'), t('Import'))));
+}
+
+// Language of the web interface and the TV, kept in the settings file.
+function languageCard() {
+  const select = h('select', {},
+    [['', t('Same as the receiver’s menu')], ['tr', 'Türkçe'], ['de', 'Deutsch'], ['en', 'English']]
+      .map(([v, label]) => h('option', { value: v, selected: v === langOverride }, label)));
+  select.addEventListener('change', async () => {
+    select.disabled = true;
+    try {
+      await api.put('/api/language', { language: select.value || 'auto' });
+      location.reload();
+    } catch (e) { fail(e); select.disabled = false; }
+  });
+  return h('div', { class: 'card section-card' },
+    h('h2', {}, t('Language')),
+    h('div', { class: 'field' }, h('label', {}, t('Language of this page and the TV plugin')), select,
+      h('p', { class: 'hint' }, t('Saved as <language> in the settings file; the playlists stay as they are.'))));
 }
 
 function translatePage() {

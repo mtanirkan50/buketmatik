@@ -779,3 +779,6 @@ details.howto li { margin-bottom: 6px; }
   .tmdb-row .btn-sm { margin-left: 66px; }
   .tmdb-search select, .tmdb-search .btn { flex: 1 1 auto; }
 }
+
+/* Automatic lists in the playlist form */
+.auto-fields { margin-top: 14px; }

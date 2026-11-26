@@ -41,4 +41,18 @@ func (s *server) configRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(s.app.ExportConfig())
 	})
+	// The language chosen by hand: "auto", "tr", "de" or "en".
+	mux.HandleFunc("PUT /api/language", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Language string `json:"language"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if err := s.app.SetLanguage(body.Language); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"lang": i18n.Lang(), "override": i18n.Override()})
+	})
 }

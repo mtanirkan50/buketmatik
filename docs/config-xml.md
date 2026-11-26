@@ -9,16 +9,27 @@ BuketMatik can be set up from a file, like e2m3u2bouquet's `config.xml`. This is
 - Read at start and within 30 seconds after every change. The file is applied only when its content changes, so changes made later on the tablet stay until the file changes again.
 - A mistake (broken XML, unknown type, invalid MAC, …) changes nothing; the error is shown on the TV under Plugins → BuketMatik and in the web interface.
 
-## Load or save it in the web interface
+## Import, export and entering by hand
 
-No file copying is needed: in the web interface, **Settings → Settings file** (or **Quick start** on the overview page):
+No file copying is needed. In the web interface, **Settings → Settings file (import / export)** (or **Quick start** on the overview page):
 
-- **Load settings file** checks the file first. A usable file is kept as `/etc/buketmatik/config.xml` and applied at once: playlists are added or updated, refreshed and sent to the TV. A file with a mistake is refused with the reason, and nothing changes.
-- **Save current settings** downloads `buketmatik-config.xml` with this receiver's playlists (portals, Xtream accounts, playlist links, automatic bouquets) and settings. Load it on the next receiver to set it up the same way. Loading it again on the same receiver adds nothing twice: playlists with the same name are updated.
+- **Export (download)** downloads `buketmatik-config.xml` with this receiver's playlists (portals, Xtream accounts, playlist links, automatic bouquets), settings and language. Import it on the next receiver to set it up the same way, or edit it and import it here again.
+- **Import** checks the file first. A usable file is kept as `/etc/buketmatik/config.xml` and applied at once: the playlists in it are added or updated, refreshed and sent to the TV. A file with a mistake is refused with the reason, and nothing changes. Importing the same file again adds nothing twice: playlists with the same name are updated.
 
-The saved file contains MAC addresses and passwords: keep it private. Playlists uploaded as a file cannot travel in it; upload them again on the new receiver.
+Everything in the file can also be entered by hand, and both work together:
 
-The same is available to scripts: `POST /api/config` with the XML as the body, and `GET /api/config/export`.
+| In the file | By hand in the web interface |
+| --- | --- |
+| `<supplier>` with its portal, MAC, account or link | **Playlists → Add** or **Edit** |
+| `<allbouquet>`, `<includegroups>`, `<excludegroups>`, `<bouquetprefix>` | **Playlists → Edit → Automatic lists** |
+| `<streamtype>`, `<refreshhour>`, `<bouquettop>`, `<picons>` | **Settings** |
+| `<language>` | **Settings → Language** (written into config.xml, where the TV plugin reads it too; only that line changes) |
+
+An import only touches the playlists named in the file: playlists added by hand stay. Changes made by hand after an import stay until a changed file is imported or copied to the receiver.
+
+The exported file contains MAC addresses and passwords: keep it private. Playlists uploaded as a file cannot travel in it; upload them again on the new receiver.
+
+The same is available to scripts: `POST /api/config` with the XML as the body, `GET /api/config/export`, and `PUT /api/language` with `{"language": "tr"}` (`auto`, `tr`, `de` or `en`).
 
 ## Global settings
 

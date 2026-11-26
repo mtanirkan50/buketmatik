@@ -41,7 +41,9 @@ func New(a *app.App, static fs.FS) http.Handler {
 	// <language> of config.xml); the page loads i18n/<lang>.json with it.
 	mux.HandleFunc("GET /api/lang", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"lang": i18n.Lang(), "languages": i18n.Languages})
+		// override: the language chosen in Settings or config.xml, "" when
+		// the receiver's menu language is followed.
+		writeJSON(w, http.StatusOK, map[string]any{"lang": i18n.Lang(), "languages": i18n.Languages, "override": i18n.Override()})
 	})
 	mux.HandleFunc("GET /api/box", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.Box(r.Context()))

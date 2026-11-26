@@ -2,11 +2,16 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -78,6 +83,96 @@ func checkProvision(cfg ProvisionConfig) error {
 	if n, set, err := intSetting(cfg.RefreshHour); err != nil || (set && (n < -1 || n > 23)) {
 		return errors.New("<refreshhour> must be -1 or 0..23")
 	}
+	return nil
+}
+
+var (
+	languageElement = regexp.MustCompile(`(?s)<language\s*/>|<language\s*>.*?</language\s*>`)
+	configOpen      = regexp.MustCompile(`<config(\s[^>]*)?>`)
+)
+
+// insideComment reports whether position i of an XML text is in a comment.
+func insideComment(text string, i int) bool {
+	return strings.LastIndex(text[:i], "<!--") > strings.LastIndex(text[:i], "-->")
+}
+
+// firstOutsideComments is the first match of re that is not commented out.
+func firstOutsideComments(re *regexp.Regexp, text string) []int {
+	for _, loc := range re.FindAllStringIndex(text, -1) {
+		if !insideComment(text, loc[0]) {
+			return loc
+		}
+	}
+	return nil
+}
+
+// withLanguage sets <language> in a settings file and leaves the rest of the
+// text as it is.
+func withLanguage(text, lang string) (string, error) {
+	el := "<language>" + lang + "</language>"
+	if loc := firstOutsideComments(languageElement, text); loc != nil {
+		text = text[:loc[0]] + el + text[loc[1]:]
+	} else if loc := firstOutsideComments(configOpen, text); loc != nil {
+		text = text[:loc[1]] + "\n  " + el + text[loc[1]:]
+	} else {
+		return "", ErrBrokenConfigFile
+	}
+	if cfg, err := ParseProvision([]byte(text)); err != nil || cfg.Language != lang {
+		return "", ErrBrokenConfigFile
+	}
+	return text, nil
+}
+
+// ErrBrokenConfigFile: the settings file on the receiver cannot be read, so
+// the language cannot be written into it.
+var ErrBrokenConfigFile = i18n.Error("The settings file on the receiver has a mistake: load a correct one first")
+
+// SetLanguage fixes the language of the web interface and the TV ("tr",
+// "de", "en"), or lets it follow the receiver's menu again ("auto"). It is
+// kept as <language> in config.xml, where the TV plugin reads it as well.
+// Only that line changes, and the file is not applied again because of it,
+// so the playlists stay as they are.
+func (a *App) SetLanguage(lang string) error {
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	if lang == "" {
+		lang = "auto"
+	}
+	if lang != "auto" && !slices.Contains(i18n.Languages, lang) {
+		return i18n.Error("Unknown language")
+	}
+	if a.cfg.ConfigFile == "" {
+		return ErrNoConfigFile
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	old, err := os.ReadFile(a.cfg.ConfigFile)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	text := "<config>\n  <language>" + lang + "</language>\n</config>\n"
+	if !missing {
+		if text, err = withLanguage(string(old), lang); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(a.cfg.ConfigFile), 0o755); err != nil {
+		return err
+	}
+	if err := enigma.WriteFileAtomic(a.cfg.ConfigFile, []byte(text)); err != nil {
+		return err
+	}
+	os.Chmod(a.cfg.ConfigFile, 0o600)
+	// The file was applied as it was (or there was none): with only the
+	// language changed, it counts as applied, so tablet edits made since
+	// stay. A file still waiting to be applied is applied as a whole.
+	sum := sha256.Sum256(old)
+	if missing || hex.EncodeToString(sum[:]) == a.st.ProvisionHash {
+		sum = sha256.Sum256([]byte(text))
+		a.st.ProvisionHash = hex.EncodeToString(sum[:])
+		a.save()
+	}
+	i18n.SetOverride(lang)
 	return nil
 }
 

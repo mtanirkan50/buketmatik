@@ -403,8 +403,9 @@ func groupWanted(src *Source, group string) bool {
 }
 
 // syncAutoBouquetsLocked makes one bouquet per wanted provider group of a
-// config.xml source, in the provider's order, and drops the ones whose group
-// went away. Callers hold a.mu.
+// source with automatic lists (from config.xml or the playlist's settings),
+// in the provider's order, and drops the ones whose group went away or that
+// are no longer wanted. Callers hold a.mu.
 func (a *App) syncAutoBouquetsLocked(sourceID string) {
 	src := a.source(sourceID)
 	if src == nil {
