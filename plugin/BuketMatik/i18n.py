@@ -146,20 +146,22 @@ def _finish(text, english, values):
     return _native(text)
 
 
-def _(text, **values):
-    """Translation of the English text, with {name} placeholders filled."""
-    english = _unicode(text)
+def _(_english, **values):
+    """Translation of the English text, with {name} placeholders filled.
+    (The parameter's odd name keeps every ordinary name free for a
+    placeholder: _("Subscription: {text}", text=...).)"""
+    english = _unicode(_english)
     found = catalog(language()).get(english)
     if not isinstance(found, type(u"")):
         found = english
     return _finish(found, english, values)
 
 
-def _n(n, one, other, **values):
+def _n(n, _one, _other, **values):
     """Counted phrase: the English singular and plural; {n} is the count.
     The catalogs key it by the English plural."""
-    english = _unicode(one if n == 1 else other)
-    found = catalog(language()).get(_unicode(other))
+    english = _unicode(_one if n == 1 else _other)
+    found = catalog(language()).get(_unicode(_other))
     text = english
     if isinstance(found, dict):
         text = _unicode(found.get("one" if n == 1 else "other") or found.get("other") or english)

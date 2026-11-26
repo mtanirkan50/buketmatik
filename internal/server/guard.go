@@ -100,8 +100,8 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && strings.EqualFold(u.Host, r.Host)
 }
 
-// passwordAlphabet leaves out look-alikes (0/o, 1/l/i) for reading off a TV.
-const passwordAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+// readableLetters make up the web password; they leave out look-alikes (0/o, 1/l/i) for reading off a TV.
+const readableLetters = "abcdefghjkmnpqrstuvwxyz23456789"
 
 // LoadOrCreatePassword reads the web password from file, creating a random
 // one (readable only by root) on first start or when the file is empty.
@@ -130,7 +130,7 @@ func LoadOrCreatePassword(file string) (string, error) {
 func randomPassword(n int) (string, error) {
 	// Bytes at or above the largest multiple of the alphabet size are
 	// skipped, so every character is equally likely.
-	limit := 256 - 256%len(passwordAlphabet)
+	limit := 256 - 256%len(readableLetters)
 	out := make([]byte, 0, n)
 	buf := make([]byte, 2*n)
 	for len(out) < n {
@@ -139,7 +139,7 @@ func randomPassword(n int) (string, error) {
 		}
 		for _, b := range buf {
 			if int(b) < limit && len(out) < n {
-				out = append(out, passwordAlphabet[int(b)%len(passwordAlphabet)])
+				out = append(out, readableLetters[int(b)%len(readableLetters)])
 			}
 		}
 	}

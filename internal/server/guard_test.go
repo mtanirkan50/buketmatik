@@ -147,7 +147,7 @@ func TestLoadOrCreatePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pw) != 12 || strings.Trim(pw, passwordAlphabet) != "" {
+	if len(pw) != 12 || strings.Trim(pw, readableLetters) != "" {
 		t.Fatalf("password %q: want 12 characters from the alphabet", pw)
 	}
 	again, err := LoadOrCreatePassword(file)

@@ -338,6 +338,17 @@ class LanguageTest(unittest.TestCase):
     def test_a_broken_translation_falls_back_to_english(self):
         self.assertEqual(i18n._finish(u"{missing} x", u"{n} item", {"n": 2}), "2 item")
 
+    def test_any_placeholder_name_can_be_filled(self):
+        # _("Subscription: {text}", text=...) once clashed with _()'s own
+        # parameter and broke the status screen of every Stalker/Xtream user.
+        self.assertEqual(u(i18n._(u"{text} / {english}", text=u"a", english=u"b")), u"a / b")
+        self.assertEqual(u(i18n._n(2, u"{one}", u"{other} {n}", one=u"x", other=u"y")), u"y 2")
+        import plugin
+        for lang in ("en", "tr", "de"):
+            self.override(lang + ".xml", u"<config><language>%s</language></config>" % lang)
+            status = u(plugin.describe({"sources": 1, "channels": 5, "subscription": u"until 5 March 2027"}, None))
+            self.assertIn(u"until 5 March 2027", status, lang)
+
     def test_screens_build_in_every_language(self):
         import plugin
         import ui_detail
