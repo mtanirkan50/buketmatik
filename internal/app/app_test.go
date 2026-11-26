@@ -255,7 +255,7 @@ func TestCutOffStateFallsBackToPreviousVersion(t *testing.T) {
 	for _, bq := range b.View().Bouquets {
 		names = append(names, bq.Name)
 	}
-	if strings.Join(names, ",") != "Избранное,Кино" {
+	if strings.Join(names, ",") != "Favorites,Кино" {
 		t.Fatalf("expected the version before the last save, got %v", names)
 	}
 	broken, _ := filepath.Glob(filepath.Join(dir, "state.json.broken-*"))

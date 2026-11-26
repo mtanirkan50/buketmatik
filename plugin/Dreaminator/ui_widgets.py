@@ -18,14 +18,16 @@ from Components.ProgressBar import ProgressBar
 
 try:
     from . import ui_api, ui_theme as T
+    from .i18n import _, _n
     from .ui_models import GridModel, ListModel, PagedList
 except (ImportError, ValueError):
     import ui_api
     import ui_theme as T
+    from i18n import _, _n
     from ui_models import GridModel, ListModel, PagedList
 
 RING_PARTS = ("top", "bottom", "left", "right")
-RATING_LABEL = {"imdb": "IMDb", "kinopoisk": "КП", "tmdb": "TMDB"}
+RATING_LABEL = {"imdb": "IMDb", "kinopoisk": "KP", "tmdb": "TMDB"}
 
 
 def move(screen, skin, name, x, y):
@@ -56,20 +58,13 @@ def duration(minutes):
     if m <= 0:
         return ""
     if m < 60:
-        return "%d мин" % m
-    return "%d ч %02d мин" % (m // 60, m % 60)
+        return _("{n} min", n=m)
+    return _("{h} h {m} min", h=m // 60, m="%02d" % (m % 60))
 
 
 def days_text(n):
-    """'1 день', '3 дня', '7 дней'."""
-    n = int(n)
-    if n % 10 == 1 and n % 100 != 11:
-        word = "день"
-    elif 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        word = "дня"
-    else:
-        word = "дней"
-    return "%d %s" % (n, word)
+    """'1 day', '7 days'."""
+    return _n(int(n), "{n} day", "{n} days")
 
 
 def rating_text(rating):
@@ -80,7 +75,7 @@ def rating_text(rating):
 
 
 def meta_line(item):
-    """'2013 · IMDb 5.7' or '2013 · 1 ч 28 мин' (display text for this Python)."""
+    """'2013 · IMDb 5.7' or '2013 · 1 h 28 min' (display text for this Python)."""
     parts = []
     if item.get("year"):
         parts.append(ui_api.text(item["year"]))
@@ -103,13 +98,13 @@ def focus_meta(item):
     if duration(item.get("duration")):
         parts.append(duration(item.get("duration")))
     if item.get("kind") == "series":
-        parts.append("Сериал")
+        parts.append(_("TV series"))
     elif item.get("kind") == "channel" and item.get("number"):
-        parts.append("Канал %s" % ui_api.text(item["number"]))
+        parts.append(_("Channel {number}", number=ui_api.text(item["number"])))
     if item.get("missing"):
-        parts.append("Нет в плейлисте")
+        parts.append(_("Not in the playlist"))
     elif item.get("fav"):
-        parts.append("В избранном")
+        parts.append(_("In favorites"))
     return " · ".join(parts)
 
 
@@ -336,12 +331,12 @@ class PosterGrid(object):
         # A slot without artwork still says what it is.
         title = clipped(item.get("name"), 60)
         if item.get("missing"):
-            title += "\n(нет в плейлисте)"
+            title += "\n(" + _("not in playlist") + ")"
         w.text(p + "pt_%d" % slot, title)
         if self.text:
             w.text(p + "t_%d" % slot, clipped(item.get("name"), 34))
             w.text(p + "m_%d" % slot, meta_line(item))
-        badge = "Сериал" if item.get("kind") == "series" else ""
+        badge = _("TV series") if item.get("kind") == "series" else ""
         if badge:
             w.text(p + "b_%d" % slot, badge)
         w.visible(p + "b_%d" % slot, bool(badge))
@@ -543,7 +538,7 @@ class ChannelList(object):
             return
         sc[p + "n_%d" % row].setText(ui_api.text(item.get("number") or ""))
         if item.get("missing"):
-            sc[p + "c_%d" % row].setText(clipped(item.get("name"), 22) + " · нет в плейлисте")
+            sc[p + "c_%d" % row].setText(clipped(item.get("name"), 22) + " · " + _("not in playlist"))
         else:
             sc[p + "c_%d" % row].setText(clipped(item.get("name"), 38))
         # Cached: a show or hide costs ~3 ms on a DM520, most rows keep their state.
@@ -679,21 +674,21 @@ class ChannelList(object):
         self.w.text(p + "pv_name", clipped(item.get("name"), 44))
         archive = 0
         if item.get("missing"):
-            info = "Нет в плейлисте"
+            info = _("Not in the playlist")
         else:
-            info = "Канал %s" % ui_api.text(item.get("number") or "") if item.get("number") else ""
+            info = _("Channel {number}", number=ui_api.text(item.get("number") or "")) if item.get("number") else ""
             try:
                 archive = int(item.get("archive") or 0)
             except (TypeError, ValueError):
                 pass
             if archive > 0:
-                info += (" · " if info else "") + "Архив " + days_text(archive)
+                info += (" · " if info else "") + _("Catch-up {days}", days=days_text(archive))
         self.w.text(p + "pv_info", info)
         hint = ""
         if focused:
-            held = "OK долго — убрать из избранного" if item.get("fav") else "OK долго — в избранное"
-            guide = "EPG — программа и архив" if archive > 0 else "EPG — программа"
-            hint = held if item.get("missing") else "OK — смотреть · " + guide + "\n" + held
+            held = _("Hold OK — remove from favorites") if item.get("fav") else _("Hold OK — add to favorites")
+            guide = _("EPG — guide & catch-up") if archive > 0 else _("EPG — guide")
+            hint = held if item.get("missing") else _("OK — watch") + " · " + guide + "\n" + held
         self.w.text(p + "pv_hint", hint)
         key = self.image_key(item, "big")
         if key != self.preview_key:
@@ -724,16 +719,16 @@ class ChannelList(object):
         if now is None and guide.get("now") and not on_air(guide["now"], t) and upcoming and on_air(upcoming, t):
             now, upcoming = upcoming, None  # the answer is a little old: next is on now
         if now:
-            w.text(p + "pv_now_time", "Сейчас · " + span_text(now))
+            w.text(p + "pv_now_time", _("Now") + " · " + span_text(now))
             w.text(p + "pv_now_title", clipped(now.get("title"), 60))
             self.set_value(p + "pv_bar", progress(now, t))
             w.visible(p + "pv_bar", True)
             w.text(p + "pv_now_desc", clipped(now.get("desc"), 150))
         else:
             if failed:
-                status = "Программа не загрузилась"
+                status = _("The guide did not load")
             elif self.guide_key == item.get("key"):
-                status = "Нет программы"
+                status = _("No guide")
             else:
                 status = ""
             w.text(p + "pv_now_time", status)
@@ -741,7 +736,7 @@ class ChannelList(object):
             w.visible(p + "pv_bar", False)
             w.text(p + "pv_now_desc", "")
         if upcoming:
-            w.text(p + "pv_next_time", "Далее · " + hhmm(upcoming.get("start")))
+            w.text(p + "pv_next_time", _("Next") + " · " + hhmm(upcoming.get("start")))
             w.text(p + "pv_next_title", clipped(upcoming.get("title"), 34))
             w.text(p + "pv_next_desc", clipped(upcoming.get("desc"), 80))
         else:
@@ -835,7 +830,7 @@ class OverlayMenu(object):
         sc = self.screen
         sc["om_title"].setText(ui_api.text(title))
         sc["om_sub"].setText(ui_api.text(subtitle))
-        sc["om_hint"].setText("OK — выбрать · Back — отмена")
+        sc["om_hint"].setText(_("OK — select · Back — cancel"))
         # The panel fits the choice: four orders need no empty rows.
         rows = min(self.ROWS, len(options))
         height = 140 + rows * 66 + 70

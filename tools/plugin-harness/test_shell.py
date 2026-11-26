@@ -188,7 +188,7 @@ class ShellTest(ShellBase):
         self.assertEqual(s["title"].getText(), "Фильм 0")
         self.assertEqual(s["meta"].getText(), "2020 · IMDb 7.1")
         self.assertEqual(s["pt_0"].getText(), "Фильм 0", "a slot without artwork shows its title")
-        self.assertIn("новые", s["context"].getText())
+        self.assertIn("newest", s["context"].getText())
         cols, rows = s.grid.model.cols, s.grid.model.rows
         screen = cols * rows
         self.press("right", "right", "down")
@@ -200,7 +200,7 @@ class ShellTest(ShellBase):
         self.assertEqual(s.grid.model.focus, screen + cols + 2)
         self.assertEqual(s["pt_0"].getText(), "Фильм %d" % screen)
         self.assertEqual(s["title"].getText(), "Фильм %d" % (screen + cols + 2))
-        self.assertIn("%d–%d из 40" % (screen + 1, 2 * screen), s["context"].getText())
+        self.assertIn("%d–%d of 40" % (screen + 1, 2 * screen), s["context"].getText())
         # Right at the last column never turns a page.
         before = s.grid.model.state()
         self.press(*(["right"] * (cols + 2)))
@@ -292,14 +292,14 @@ class ShellTest(ShellBase):
         s = self.open_movies()
         self.press("back", "back", "up", "ok")
         self.queue.take("categories?").complete([])
-        self.assertIn("нет телеканалов", s["msg"].getText())
+        self.assertIn("no TV channels", s["msg"].getText())
         self.assertEqual(s.zone, "cats")
 
     def test_series_section_explains_embedded_series(self):
         s = self.open_movies()
         self.press("back", "back", "down", "ok")  # rail focus starts on Films
         self.queue.take("type=series").complete([])
-        self.assertIn("сериалов", s["msg"].getText())
+        self.assertIn("no separate series section", s["msg"].getText())
 
     def test_red_chooses_the_order_and_keeps_positions_per_order(self):
         s = self.open_movies()
@@ -307,12 +307,12 @@ class ShellTest(ShellBase):
         self.press("red")
         self.assertTrue(s.menu.is_open(), "the choice opens inside the catalog")
         self.assertEqual([o["id"] for o in s.menu.options], ["added", "top", "rating", "name"])
-        self.assertEqual((s.menu.focus, s["om_row_0"].getText()), (0, "Новые"))
+        self.assertEqual((s.menu.focus, s["om_row_0"].getText()), (0, "Newest"))
         self.press("down", "ok")
         self.assertFalse(s.menu.is_open())
         self.queue.take("sort=top").complete(cards(1, 40))
         self.assertEqual(s.grid.model.focus, 0, "a new order starts at the top")
-        self.assertIn("популярные", s["context"].getText())
+        self.assertIn("popular", s["context"].getText())
         # Back cancels; then back to "new": the old position returns.
         self.press("red", "back")
         self.assertFalse(s.menu.is_open())
@@ -349,12 +349,12 @@ class ShellTest(ShellBase):
     def test_green_with_one_portal_says_so_and_picker_with_two(self):
         s = self.open_movies()
         self.press("green")
-        self.assertIn("один источник", s["toast_text"].getText())
+        self.assertIn("one source", s["toast_text"].getText())
         self.assertTrue(s["toast"].visible and not s["msg"].visible, "a note over the grid gets its own panel")
         s.sources.append({"id": "p2", "name": "Second", "type": "stalker"})
         self.press("green")
         self.assertTrue(s.menu.is_open())
-        self.assertEqual(s["om_det_1"].getText(), "Портал")
+        self.assertEqual(s["om_det_1"].getText(), "Portal")
         self.press("down", "ok")
         self.assertEqual(s.source_id(), "p2")
         self.assertTrue(self.queue.pending("/api/catalog/p2/categories"))
@@ -389,7 +389,7 @@ class ShellTest(ShellBase):
         self.assertEqual(cls.__name__, "CatalogPlayer")
         self.assertEqual(args[0].args[:1], (5002,))
         self.session.callbacks[-1]("failed")
-        self.assertIn("Канал не отвечает", s["toast_text"].getText(), "an early end is explained, not silent")
+        self.assertIn("The channel is not responding", s["toast_text"].getText(), "an early end is explained, not silent")
         self.assertTrue(s["toast"].visible and not s["msg"].visible)
         self.press("ok")
         self.queue.take("/play").complete({"url": "http://stream.test/2.ts", "name": "x", "serviceType": 1, "headers": {}})
@@ -417,7 +417,7 @@ class ShellTest(ShellBase):
         s = self.open_playlist(both)
         self.press("down", "down")
         self.press("green")
-        self.assertEqual([s["om_det_0"].getText(), s["om_det_1"].getText()], ["M3U", "Портал"])
+        self.assertEqual([s["om_det_0"].getText(), s["om_det_1"].getText()], ["M3U", "Portal"])
         self.press("down", "ok")
         self.assertEqual((s.source_id(), s.section), ("p1", "live"))
         self.assertTrue(all(s.rail_shown))
@@ -455,7 +455,7 @@ class ShellTest(ShellBase):
         s = self.shell
         self.queue.take("/api/catalog/sources").complete([{"id": "m1", "name": "Cyrius", "type": "m3u", "sections": ["itv"]}])
         self.queue.take("categories?").complete([])
-        self.assertIn("В плейлисте нет каналов", s["msg"].getText())
+        self.assertIn("The playlist has no channels", s["msg"].getText())
         self.assertFalse(s["toast"].visible, "an empty list explains itself in the content area")
 
     def test_settings_and_about_from_rail(self):
@@ -482,7 +482,7 @@ class ShellTest(ShellBase):
 
     def test_service_down_is_reported(self):
         self.queue.take("/api/catalog/sources").error(IOError("connection refused"))
-        self.assertIn("не отвечает", self.shell["msg"].getText())
+        self.assertIn("not responding", self.shell["msg"].getText())
 
     def test_screens_fit_hd_and_fhd(self):
         import ui_detail
@@ -516,7 +516,7 @@ class ProgrammeTest(ShellBase):
         # The focused row's line turns dark on the accent pill.
         self.assertEqual(s["lve_0"].instance.color.value, int(self.T().ON_ACCENT[1:], 16))
         # The panel shows it at once, before the service is asked.
-        self.assertIn("Сейчас ·", s["lvpv_now_time"].getText())
+        self.assertIn("Now ·", s["lvpv_now_time"].getText())
         self.assertEqual(s["lvpv_now_title"].getText(), "Новости")
         self.assertTrue(s["lvpv_bar"].visible)
         # Moving recolours only the rows whose focus changed.
@@ -550,7 +550,7 @@ class ProgrammeTest(ShellBase):
                       "next": programme(u"Новости", 5400, 30, u"Главное к этому часу"), "days": [0, 1]})
         self.assertEqual(s["lvpv_now_title"].getText(), "Футбол")
         self.assertEqual(s["lvpv_now_desc"].getText(), "Прямая трансляция матча")
-        self.assertIn("Далее ·", s["lvpv_next_time"].getText())
+        self.assertIn("Next ·", s["lvpv_next_time"].getText())
         self.assertEqual((s["lvpv_next_title"].getText(), s["lvpv_next_desc"].getText()), ("Новости", "Главное к этому часу"))
         self.assertEqual(s["lve_0"].getText(), "Футбол", "the row learns what is on, too")
         self.assertNotIn("desc", s.live.item()["now"], "rows keep no descriptions")
@@ -570,13 +570,13 @@ class ProgrammeTest(ShellBase):
         s = self.open_live()
         s.request_guide()
         self.queue.take("/epg").complete({"days": []})
-        self.assertEqual(s["lvpv_now_time"].getText(), "Нет программы")
+        self.assertEqual(s["lvpv_now_time"].getText(), "No guide")
         self.assertEqual((s["lvpv_now_title"].getText(), s["lvpv_next_title"].getText()), ("", ""))
         self.assertFalse(s["lvpv_bar"].visible)
         self.press("down")
         s.request_guide()
         self.queue.take("/epg").error(http_error(502, {"error": u"источник не отдал программу передач", "code": "provider"}))
-        self.assertEqual(s["lvpv_now_time"].getText(), "Программа не загрузилась")
+        self.assertEqual(s["lvpv_now_time"].getText(), "The guide did not load")
 
     def test_minute_moves_progress_and_asks_for_ended_rows(self):
         s = self.open_live(now={0: programme(u"Идёт", -1800, 60), 1: programme(u"Кончилось", -3600, 59)})
@@ -599,7 +599,7 @@ class ProgrammeTest(ShellBase):
         cls, args = self.session.opened[-1]
         self.assertEqual(cls.__name__, "GuideScreen")
         self.assertEqual(args[1]["key"], "c0")
-        self.assertIn("Программа передач", args[2])
+        self.assertIn("Programme guide", args[2])
         guide = cls(self.session, *args)
         harness.layout(guide)
         job = self.queue.take("/api/catalog/m1/epg")
@@ -609,9 +609,9 @@ class ProgrammeTest(ShellBase):
         job.complete({"day": 0, "date": time.strftime("%Y-%m-%d"), "programmes": progs, "days": [0, 1],
                       "now": dict(progs[2], desc=u"Главное за день"), "next": dict(progs[3], desc=u"Комедия")})
         self.assertEqual(guide.model.focus, 2, "today opens on the programme on air")
-        self.assertTrue(guide["day"].getText().startswith("Сегодня, "))
+        self.assertTrue(guide["day"].getText().startswith("Today, "))
         self.assertEqual(guide["n_2"].getText(), "Новости")
-        self.assertIn("Сейчас ·", guide["d_time"].getText())
+        self.assertIn("Now ·", guide["d_time"].getText())
         self.assertEqual(guide["d_desc"].getText(), "Главное за день")
         self.assertTrue(guide["d_bar"].visible)
         guide["actions"].actions["up"]()
@@ -629,10 +629,10 @@ class ProgrammeTest(ShellBase):
         self.queue.take("day=1").complete({"day": 1, "date": "2026-10-06", "programmes": [programme(u"Завтра", 86400)],
                                            "days": [0, 1]})
         self.assertEqual(guide["n_0"].getText(), "Завтра")
-        self.assertTrue(guide["day"].getText().startswith("Завтра, вторник, 6 октября"))
+        self.assertTrue(guide["day"].getText().startswith("Tomorrow, Tuesday, 6 October"))
         guide["actions"].actions["pageNext"]()
         self.assertFalse(self.queue.pending("day=2"), "past the last day nothing is asked")
-        self.assertEqual(guide["days_hint"].getText(), "Дальше программы нет")
+        self.assertEqual(guide["days_hint"].getText(), "No guide after this day")
         # OK watches the channel from the list.
         guide["actions"].actions["ok"]()
         self.assertEqual(guide.closed_with, ("play",))
@@ -646,7 +646,7 @@ class ProgrammeTest(ShellBase):
         guide = cls(self.session, *args)
         harness.layout(guide)
         self.queue.take("/epg").complete({"day": 0, "date": "2026-10-05", "days": []})
-        self.assertEqual(guide["msg"].getText(), "Нет программы")
+        self.assertEqual(guide["msg"].getText(), "No guide")
         self.assertFalse(guide["pill"].visible)
         guide["actions"].actions["pageNext"]()
         self.assertFalse(self.queue.pending("/epg"))
@@ -662,7 +662,7 @@ class ProgrammeTest(ShellBase):
         guide = cls(self.session, *args)
         harness.layout(guide)
         self.queue.take("/epg").error(http_error(502, {"error": u"нет связи", "code": "network"}))
-        self.assertEqual(guide["msg"].getText(), "Программа не загрузилась")
+        self.assertEqual(guide["msg"].getText(), "The guide did not load")
         guide["actions"].actions["yellow"]()
         self.assertTrue(self.queue.pending("day=0"))
         guide.close()
@@ -677,8 +677,8 @@ class ProgrammeTest(ShellBase):
         page = channels(3)
         page["items"][0]["archive"] = 7
         q.take("items?").complete(page)
-        self.assertIn("Архив 7 дней", self.shell["lvpv_info"].getText())
-        self.assertIn("EPG — программа и архив", self.shell["lvpv_hint"].getText())
+        self.assertIn("Catch-up 7 days", self.shell["lvpv_info"].getText())
+        self.assertIn("EPG — guide & catch-up", self.shell["lvpv_hint"].getText())
         self.press("info")
         cls, args = self.session.opened[-1]
         guide = cls(self.session, *args)
@@ -695,25 +695,25 @@ class ProgrammeTest(ShellBase):
         guide = self.open_archive_guide()
         actions = guide["actions"].actions
         self.assertEqual(guide.model.focus, 2)
-        self.assertIn("Красная — с начала", guide["hint"].getText())
+        self.assertIn("Red — from the start", guide["hint"].getText())
         actions["up"]()
-        self.assertTrue(guide["d_time"].getText().startswith("Нет в архиве · "))
+        self.assertTrue(guide["d_time"].getText().startswith("Not in catch-up · "))
         self.assertEqual(guide["n_0"].instance.color.value, int(T.TEXT_2[1:], 16), "a recorded past programme is not greyed out")
         actions["ok"]()
-        self.assertTrue(guide["msg"].visible and guide["msg"].getText() == "Этой передачи нет в архиве")
-        self.assertIn("7 дней", guide["msg2"].getText())
+        self.assertTrue(guide["msg"].visible and guide["msg"].getText() == "This programme is not in the catch-up")
+        self.assertIn("7 days", guide["msg2"].getText())
         self.assertFalse(self.queue.pending("/play"))
         self.assertFalse(hasattr(guide, "closed_with"), "the guide stays open")
         actions["up"]()
         self.assertFalse(guide["msg"].visible, "the next key clears the message")
-        self.assertTrue(guide["d_time"].getText().startswith("Запись · "))
-        self.assertIn("OK — смотреть запись", guide["hint"].getText())
+        self.assertTrue(guide["d_time"].getText().startswith("Recorded · "))
+        self.assertIn("OK — watch the recording", guide["hint"].getText())
         actions["ok"]()
         actions["ok"]()
         play = self.queue.take("/api/catalog/m1/play")
         self.assertFalse(self.queue.pending("/play"), "a second OK mints no second link")
         self.assertEqual(play.args[1], {"key": "c0", "start": progs_start(guide, 0)})
-        self.assertEqual(guide["msg"].getText(), "Подготавливаю запись…")
+        self.assertEqual(guide["msg"].getText(), "Preparing the recording…")
         play.complete({"url": "http://edem.test/iptv/T/1/index.m3u8?utc=1&lutc=2", "name": u"Канал 0", "serviceType": 5002,
                        "headers": {}, "archive": {"title": u"Утро"}})
         cls, args = self.session.opened[-1]
@@ -743,7 +743,7 @@ class ProgrammeTest(ShellBase):
         ui_guide.time.time = lambda: later
         try:
             guide.minute()
-            self.assertIn("Красная — с начала", guide["hint"].getText())
+            self.assertIn("Red — from the start", guide["hint"].getText())
             actions["red"]()
             self.assertEqual(self.queue.take("/play").args[1]["start"], progs_start(guide, 3))
         finally:
@@ -757,11 +757,11 @@ class ProgrammeTest(ShellBase):
         actions["ok"]()
         self.queue.take("/play").error(http_error(404, {"error": u"этой передачи нет в архиве", "code": "archive"}))
         self.assertEqual(guide["msg"].getText(), "этой передачи нет в архиве")
-        self.assertIn("Жёлтая", guide["msg2"].getText())
+        self.assertIn("Yellow", guide["msg2"].getText())
         actions["ok"]()
         self.queue.take("/play").complete({"url": "http://edem.test/a.m3u8", "name": "x", "serviceType": 4097, "headers": {}})
         self.session.callbacks[-1]("failed")
-        self.assertEqual(guide["msg"].getText(), "Запись не отвечает")
+        self.assertEqual(guide["msg"].getText(), "The recording is not responding")
         # OK on the programme on air still watches the channel live.
         actions["down"]()
         actions["down"]()
@@ -777,7 +777,7 @@ class ProgrammeTest(ShellBase):
         progs = [programme(u"Было", -7200, 60), programme(u"Сейчас", -900, 60)]
         self.queue.take("/epg").complete({"day": 0, "date": time.strftime("%Y-%m-%d"), "programmes": progs, "days": [0]})
         guide["actions"].actions["up"]()
-        self.assertFalse(guide["d_time"].getText().startswith("Нет в архиве"))
+        self.assertFalse(guide["d_time"].getText().startswith("Not in catch-up"))
         guide["actions"].actions["red"]()
         self.assertFalse(self.queue.pending("/play"))
         guide["actions"].actions["ok"]()
@@ -786,18 +786,18 @@ class ProgrammeTest(ShellBase):
     def test_days_text(self):
         import ui_widgets
         self.assertEqual([ui_widgets.days_text(n) for n in (1, 3, 5, 7, 11, 14, 21, 22)],
-                         ["1 день", "3 дня", "5 дней", "7 дней", "11 дней", "14 дней", "21 день", "22 дня"])
+                         ["1 day", "3 days", "5 days", "7 days", "11 days", "14 days", "21 days", "22 days"])
 
     def test_day_labels(self):
         import ui_guide
-        self.assertEqual(ui_guide.day_label(0, "2026-10-05"), "Сегодня, понедельник, 5 октября")
-        self.assertEqual(ui_guide.day_label(-1, u"2026-10-04"), "Вчера, воскресенье, 4 октября")
-        self.assertEqual(ui_guide.day_label(2, "2026-10-07"), "Среда, 7 октября")
+        self.assertEqual(ui_guide.day_label(0, "2026-10-05"), "Today, Monday, 5 October")
+        self.assertEqual(ui_guide.day_label(-1, u"2026-10-04"), "Yesterday, Sunday, 4 October")
+        self.assertEqual(ui_guide.day_label(2, "2026-10-07"), "Wednesday, 7 October")
         self.assertEqual(ui_guide.day_label(3, "garbage"), "")
 
 
 class LibraryTest(ShellBase):
-    """Favorites and recents: long OK, the rail's "Избранное" and "Недавние"."""
+    """Favorites and recents: long OK, the rail's "Favorites" and "Recents"."""
 
     def hold_ok(self):
         actions = self.shell["actions"].actions
@@ -816,11 +816,11 @@ class LibraryTest(ShellBase):
         self.assertEqual(fav.args[4], "POST")
         self.assertEqual(fav.args[1], {"source": "m1", "key": "c1"})
         self.assertFalse(self.queue.pending("/play"), "the release after a long press does not play")
-        fav.complete({"fav": True, "channel": True, "list": "Избранное"})
+        fav.complete({"fav": True, "channel": True, "list": "Favorites"})
         self.assertTrue(s["lvf_1"].visible and not s["lvf_0"].visible, "a star on the marked row only")
-        self.assertIn("в списке «Избранное»", s["toast_text"].getText())
-        self.assertIn("после закрытия каталога", s["toast_hint"].getText())
-        self.assertIn("OK долго — убрать из избранного", s["lvpv_hint"].getText())
+        self.assertIn("added to “Favorites”", s["toast_text"].getText())
+        self.assertIn("once the catalog closes", s["toast_hint"].getText())
+        self.assertIn("Hold OK — remove from favorites", s["lvpv_hint"].getText())
         # The next short OK plays again.
         self.press("okDown", "ok")
         self.assertTrue(self.queue.pending("/api/catalog/m1/play"))
@@ -831,12 +831,12 @@ class LibraryTest(ShellBase):
     def test_unsent_tablet_changes_and_a_recreated_list_are_explained(self):
         s = self.open_playlist()
         self.hold_ok()
-        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Избранное", "unsent": True})
-        self.assertIn("неотправленные правки с планшета", s["toast_hint"].getText())
+        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Favorites", "unsent": True})
+        self.assertIn("tablet's unsent changes", s["toast_hint"].getText())
         self.press("down")
         self.hold_ok()
-        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Избранное", "created": True})
-        self.assertIn("создан заново", s["toast_hint"].getText())
+        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Favorites", "created": True})
+        self.assertIn("created again", s["toast_hint"].getText())
 
     def test_closing_without_channel_changes_only_saves_the_library(self):
         s = self.open_movies()
@@ -852,15 +852,15 @@ class LibraryTest(ShellBase):
         self.assertFalse(self.session.opened, "a long press does not open the card")
         self.queue.take("/api/catalog/favorites").complete({"fav": True})
         self.assertTrue(s["f_1"].visible and not s["f_0"].visible)
-        self.assertIn("В избранном", s["meta"].getText())
+        self.assertIn("In favorites", s["meta"].getText())
         self.press("okDown", "ok")
         cls, args = self.session.opened[-1]
         self.assertEqual(cls.__name__, "DetailScreen")
         import ui_detail
         card = ui_detail.DetailScreen(self.session, *args)
         harness.layout(card)
-        self.assertEqual(card["a_2"].getText(), "В избранном")
-        self.assertIn("убрать из избранного", card["hint"].getText())
+        self.assertEqual(card["a_2"].getText(), "In favorites")
+        self.assertIn("remove from favorites", card["hint"].getText())
         # Long OK in the card takes it out; the grid follows when the card closes.
         card["actions"].actions["okDown"]()
         card["actions"].actions["okLong"]()
@@ -869,7 +869,7 @@ class LibraryTest(ShellBase):
         job.complete({"fav": False})
         card["actions"].actions["ok"]()
         self.assertFalse(self.queue.pending("/play"), "the release in the card does not play")
-        self.assertEqual(card["a_2"].getText(), "В избранное")
+        self.assertEqual(card["a_2"].getText(), "Favorite")
         card.close()
         self.session.callbacks[-1]()
         self.assertFalse(s["f_1"].visible, "the star left with the favorite")
@@ -883,9 +883,9 @@ class LibraryTest(ShellBase):
         self.press("ok")
         self.assertEqual(s.section, "favorites")
         self.queue.take("/api/catalog/home").complete(home or {
-            "favorites": [{"id": "itv", "name": "Каналы", "count": 2}, {"id": "video", "name": "Фильмы и сериалы", "count": 1}],
-            "recent": [{"id": "itv", "name": "Каналы", "count": 0}, {"id": "video", "name": "Фильмы и сериалы", "count": 0}],
-            "list": "Избранное"})
+            "favorites": [{"id": "itv", "name": "Channels", "count": 2}, {"id": "video", "name": "Movies and series", "count": 1}],
+            "recent": [{"id": "itv", "name": "Channels", "count": 0}, {"id": "video", "name": "Movies and series", "count": 0}],
+            "list": "Favorites"})
         return s
 
     def test_favorites_section_rows_of_every_source(self):
@@ -893,7 +893,7 @@ class LibraryTest(ShellBase):
                    {"id": "m1", "name": "Cyrius", "type": "m3u", "sections": ["itv"]}]
         q = self.queue
         s = self.open_favorites(sources=sources)
-        self.assertEqual([s["cat_0"].getText(), s["cat_1"].getText()], ["Каналы", "Фильмы и сериалы"])
+        self.assertEqual([s["cat_0"].getText(), s["cat_1"].getText()], ["Channels", "Movies and series"])
         page = q.take("/api/catalog/home/items")
         self.assertIn("list=favorites", q.path(page))
         self.assertIn("category=itv", q.path(page))
@@ -904,13 +904,13 @@ class LibraryTest(ShellBase):
              "type": "itv", "missing": True}], "page": 1, "pageSize": 50, "hasMore": False, "total": 2})
         self.assertEqual(s.zone, "content")
         self.assertTrue(s["lvf_0"].visible and s["lvf_1"].visible)
-        self.assertIn("нет в плейлисте", s["lvc_1"].getText())
-        self.assertTrue(s["context"].getText().startswith("Избранное · Каналы"), s["context"].getText())
+        self.assertIn("not in playlist", s["lvc_1"].getText())
+        self.assertTrue(s["context"].getText().startswith("Favorites · Channels"), s["context"].getText())
         # Pictures come from the row's own source.
         s.request_images()
         self.assertTrue(self.queue.pending("/api/catalog/m1/poster?key=k1"))
         self.press("down", "okDown", "ok")
-        self.assertIn("нет в плейлисте", s["toast_text"].getText())
+        self.assertIn("is not in the playlist", s["toast_text"].getText())
         self.assertFalse(self.queue.pending("/play"))
         self.press("up", "okDown", "ok")
         play = q.take("/api/catalog/m1/play")
@@ -939,8 +939,8 @@ class LibraryTest(ShellBase):
         while ui_shell.RAIL_KEYS[s.rail_focus] != "recent":
             self.press("up")
         self.press("ok")
-        self.queue.take("/api/catalog/home").complete({"favorites": [], "recent": [{"id": "itv", "name": "Каналы", "count": 0}]})
-        self.assertIn("ещё ничего не смотрели", s["msg"].getText())
+        self.queue.take("/api/catalog/home").complete({"favorites": [], "recent": [{"id": "itv", "name": "Channels", "count": 0}]})
+        self.assertIn("Nothing from the catalog watched yet", s["msg"].getText())
         self.assertEqual(s.zone, "cats")
         self.press("yellow")
         self.assertTrue(self.queue.pending("/api/catalog/home"), "yellow asks again")
@@ -962,7 +962,7 @@ class LibraryTest(ShellBase):
         self.assertEqual(len(self.queue.pending("/api/catalog/favorites")), 1, "one change per press, however long")
         s.close()
         self.assertEqual(self.closing_jobs(), [], "the close waits for the change")
-        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Избранное"})
+        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Favorites"})
         self.assertEqual([j.args for j in self.closing_jobs()], [(True,)], "then Enigma2 gets the list with it")
 
     def test_a_failed_channel_change_sends_nothing_on_close(self):
@@ -1023,7 +1023,7 @@ class LibraryTest(ShellBase):
         s = self.open_playlist()
         self.hold_ok()
         self.press("down", "down")
-        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Избранное"})
+        self.queue.take("/api/catalog/favorites").complete({"fav": True, "channel": True, "list": "Favorites"})
         self.assertTrue(s["lvf_0"].visible and not s["lvf_2"].visible)
 
     def test_films_only_library_starts_at_its_top(self):
@@ -1034,8 +1034,8 @@ class LibraryTest(ShellBase):
         while ui_shell.RAIL_KEYS[s.rail_focus] != "favorites":
             self.press("up")
         self.press("ok")
-        self.queue.take("/api/catalog/home").complete({"favorites": [{"id": "itv", "name": "Каналы", "count": 0},
-                                                                     {"id": "video", "name": "Фильмы и сериалы", "count": 3}]})
+        self.queue.take("/api/catalog/home").complete({"favorites": [{"id": "itv", "name": "Channels", "count": 0},
+                                                                     {"id": "video", "name": "Movies and series", "count": 3}]})
         self.queue.take("category=video").complete(cards(1, 3, prefix="f"))
         self.assertEqual(s.grid.model.focus, 0, "the library does not inherit the films' position")
 
@@ -1084,7 +1084,7 @@ class LibraryTest(ShellBase):
         self.assertEqual(len(self.queue.pending("/api/catalog/favorites")), 1, "one change at a time")
         self.queue.take("/api/catalog/favorites").error(IOError("refused"))
         self.assertFalse(s["f_0"].visible)
-        self.assertIn("не отвечает", s["toast_text"].getText())
+        self.assertIn("not responding", s["toast_text"].getText())
         self.hold_ok()
         self.assertTrue(self.queue.pending("/api/catalog/favorites"), "a new long OK after a failure")
 
@@ -1105,14 +1105,14 @@ class SearchTest(ShellBase):
 
     def test_debounced_search_server_scope(self):
         s = self.open_search()
-        self.type_text(u"ма")
+        self.type_text(u"ma")
         self.assertFalse(self.queue.pending("/search"), "waits for the viewer to stop typing")
         s.search.run()
         job = self.queue.take("/search")
         self.assertIn("type=vod", self.queue.path(job))
-        job.complete(dict(cards(1, 3), scope="server", query=u"ма"))
-        self.assertIn("Найдено: 3", s["q_status"].getText())
-        self.assertIn("на сервере портала", s["q_status2"].getText())
+        job.complete(dict(cards(1, 3), scope="server", query=u"ma"))
+        self.assertIn("Found: 3", s["q_status"].getText())
+        self.assertIn("on the portal's server", s["q_status2"].getText())
         self.press("right", "right", "right", "right", "right", "right", "right")
         self.assertEqual(s.zone, "content")
         self.press("ok")
@@ -1120,28 +1120,28 @@ class SearchTest(ShellBase):
 
     def test_stale_search_answer_is_ignored(self):
         s = self.open_search()
-        self.type_text(u"ма")
+        self.type_text(u"ma")
         s.search.run()
         old = self.queue.take("/search")
-        self.type_text(u"т")
+        self.type_text(u"t")
         s.search.run()
         new = self.queue.take("/search")
-        new.complete(dict(cards(1, 1), scope="server", query=u"мат"))
-        old.complete(dict(cards(1, 9), scope="server", query=u"ма"))
+        new.complete(dict(cards(1, 1), scope="server", query=u"mat"))
+        old.complete(dict(cards(1, 9), scope="server", query=u"ma"))
         self.assertEqual(s.search.content().count(), 1)
 
     def test_scopes_say_what_was_searched(self):
         s = self.open_search()
-        self.type_text(u"ма")
+        self.type_text(u"ma")
         s.search.run()
-        self.queue.take("/search").complete(dict(cards(1, 2), scope="loaded", searched=28, query=u"ма"))
-        self.assertIn("только открытые страницы (28)", s["q_status2"].getText())
+        self.queue.take("/search").complete(dict(cards(1, 2), scope="loaded", searched=28, query=u"ma"))
+        self.assertIn("only 28 loaded titles were checked", s["q_status2"].getText())
         s.search.run()
-        self.queue.take("/search").complete({"items": [], "page": 1, "hasMore": False, "scope": "server", "query": u"ма"})
-        self.assertIn("Ничего не найдено", s["q_status"].getText())
+        self.queue.take("/search").complete({"items": [], "page": 1, "hasMore": False, "scope": "server", "query": u"ma"})
+        self.assertIn("Nothing found", s["q_status"].getText())
         s.search.run()
         self.queue.take("/search").error(http_error(502, {"error": u"нет связи с порталом", "code": "network"}))
-        self.assertIn("Нет связи с порталом", s["q_status"].getText())
+        self.assertIn("No connection to the portal", s["q_status"].getText())
         self.press("yellow")
         self.assertTrue(self.queue.pending("/search"), "yellow repeats the search")
 
@@ -1153,13 +1153,13 @@ class SearchTest(ShellBase):
         self.press("right", "right", "ok")
         self.assertEqual(s.search.scope, "live")
         s.set_zone("keys")
-        self.type_text(u"ка")
+        self.type_text(u"ka")
         s.search.run()
         job = self.queue.take("/search")
         self.assertIn("type=itv", self.queue.path(job))
-        job.complete(dict(channels(4), scope="channels", query=u"ка"))
+        job.complete(dict(channels(4), scope="channels", query=u"ka"))
         self.assertEqual(s["slc_0"].getText(), "Канал 0")
-        self.assertIn("каналов: 4", s["q_status"].getText())
+        self.assertIn("Channels found: 4", s["q_status"].getText())
         for _ in range(8):
             self.press("right")
         self.assertEqual(s.zone, "content")
@@ -1173,7 +1173,7 @@ class SearchTest(ShellBase):
     def test_short_query_and_digits(self):
         s = self.open_search()
         self.press("1")
-        self.assertIn("две буквы", s["q_status"].getText())
+        self.assertIn("two letters", s["q_status"].getText())
         self.press("2")
         self.assertEqual(s.search.kb.text, u"12")
         self.press("erase")
@@ -1183,7 +1183,7 @@ class SearchTest(ShellBase):
 class DetailTest(Base):
     def open_card(self, item, details=None):
         import ui_detail
-        screen = ui_detail.DetailScreen(self.session, {"id": "p1", "name": "Portal", "section": "vod"}, item, "Фильмы › Все")
+        screen = ui_detail.DetailScreen(self.session, {"id": "p1", "name": "Portal", "section": "vod"}, item, "Movies › All")
         harness.layout(screen)
         self.screen = screen
         if details is not None:
@@ -1209,10 +1209,10 @@ class DetailTest(Base):
                             "description": u"Описание", "director": u"Вачовски", "type": "vod", "hasBackdrop": False})
         self.assertEqual(d["title"].getText(), "Матрица")
         self.assertIn("The Matrix · 1999", d["original"].getText())
-        self.assertIn("2 ч 16 мин", d["facts"].getText())
+        self.assertIn("2 h 16 min", d["facts"].getText())
         self.assertEqual(d["r_0"].getText(), "IMDb  8.7")
-        self.assertEqual(d["r_1"].getText(), "КП  8.5")
-        self.assertIn("по данным портала", d["footer"].getText())
+        self.assertEqual(d["r_1"].getText(), "KP  8.5")
+        self.assertIn("from the portal", d["footer"].getText())
         self.queue.take("/tmdb?").complete({"tmdb": None})
         self.assertEqual(d.backdrop_timer.active, None, "no backdrop without TMDB")
         self.assertIn("IMDb", d["r_0"].getText())
@@ -1242,7 +1242,7 @@ class DetailTest(Base):
         self.queue.take("parent=s1").complete({"items": [{"key": "se1", "name": u"Сезон 1", "kind": "season", "number": "1"},
                                                          {"key": "se2", "name": u"Сезон 2", "kind": "season", "number": "2"}],
                                                "page": 1, "hasMore": False})
-        self.assertEqual(d["s_0"].getText(), "Сезон 1")
+        self.assertEqual(d["s_0"].getText(), "Season 1")
         self.queue.take("parent=se1").complete({"items": [{"key": "e1", "name": u"Эпизод 1", "kind": "episode", "number": "1"},
                                                           {"key": "e2", "name": u"Эпизод 2", "kind": "episode", "number": "2"}],
                                                 "page": 1, "hasMore": False, "pageSize": 50})
@@ -1272,12 +1272,12 @@ class DetailTest(Base):
     def test_cast_portraits_and_merged_picture_requests(self):
         d = self.open_card({"key": "m1", "name": u"X", "kind": "movie", "hasPoster": True},
                            {"key": "m1", "name": u"X", "type": "vod", "actors": u"Портал Актёр"})
-        self.assertIn("В ролях: Портал Актёр", d["credits"].getText())
+        self.assertIn("Cast: Портал Актёр", d["credits"].getText())
         self.queue.take("/tmdb?").complete({"tmdb": {"id": 1, "type": "movie", "directors": [u"Режиссёр"],
                                                      "cast": [{"name": u"Актёр А", "character": u"Герой", "hasPhoto": True},
                                                               {"name": u"Актёр Б"}]}})
-        self.assertEqual(d["credits"].getText(), "Режиссёр: Режиссёр")
-        self.assertEqual(d["cast_label"].getText(), "В ролях")
+        self.assertEqual(d["credits"].getText(), "Director: Режиссёр")
+        self.assertEqual(d["cast_label"].getText(), "Cast")
         self.assertEqual((d["castn_0"].getText(), d["castr_0"].getText()), ("Актёр А", "Герой"))
         self.assertEqual(d["castn_2"].getText(), "")
         # The big poster and the portrait are both still wanted.
@@ -1410,7 +1410,7 @@ class EpgKeyTest(Base):
         cls, args = self.session.opened[-1]
         self.assertEqual(cls.__name__, "GuideScreen")
         source, item, crumbs, start = args
-        self.assertEqual((source["id"], item["key"], crumbs, start), ("m1", "k1", "Edem › Программа и архив", None))
+        self.assertEqual((source["id"], item["key"], crumbs, start), ("m1", "k1", "Edem › Guide and catch-up", None))
         guide = cls(self.session, *args)
         harness.layout(guide)
         path = self.queue.path(self.queue.take("/api/catalog/m1/epg"))

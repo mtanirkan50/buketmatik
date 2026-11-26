@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"dreaminator/internal/pngutil"
 )
 
 func TestFileName(t *testing.T) {
@@ -92,6 +94,11 @@ func TestDarkLogoGetsPlate(t *testing.T) {
 		out, err := Render(in.Bytes())
 		if err != nil {
 			t.Fatal(err)
+		}
+		// Even a picon that ends up opaque must be 8-bit RGBA: VTi shows no
+		// picon for an RGB-only PNG.
+		if d, ct := pngutil.Header(out); d != 8 || ct != 6 {
+			t.Fatalf("picon PNG has bit depth %d, colour type %d; want 8-bit RGBA", d, ct)
 		}
 		img, _ := png.Decode(bytes.NewReader(out))
 		return img

@@ -118,7 +118,7 @@ func TestTMDBSettingsRoundTrip(t *testing.T) {
 	th := newTMDBHarness(t, fake)
 	defer th.assertNoKey()
 
-	if code, st := th.do("GET", "/api/tmdb", nil); code != 200 || st["keySet"] != false || st["language"] != "ru-RU" {
+	if code, st := th.do("GET", "/api/tmdb", nil); code != 200 || st["keySet"] != false || st["language"] != "en-US" {
 		t.Fatalf("defaults: %d %v", code, st)
 	}
 	if code, _ := th.do("PUT", "/api/tmdb", map[string]any{"apiKey": "not a key"}); code != 400 {
@@ -159,7 +159,7 @@ func TestTMDBSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("stored key test: %v", res)
 	}
 	_, res := th.do("POST", "/api/tmdb/test", map[string]any{"apiKey": "WRONGkey0123456789WRONGkey012345"})
-	if res["ok"] != false || !strings.Contains(res["error"].(string), "Ключ не подошёл") {
+	if res["ok"] != false || !strings.Contains(res["error"].(string), "The key did not work") {
 		t.Fatalf("wrong key test: %v", res)
 	}
 	if _, st := th.do("PUT", "/api/tmdb", map[string]any{"clearKey": true}); st["keySet"] != false || st["keyHint"] != nil {

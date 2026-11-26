@@ -9,6 +9,11 @@ from __future__ import absolute_import, division
 
 from collections import OrderedDict
 
+try:
+    from .i18n import N_, language
+except (ImportError, ValueError):
+    from i18n import N_, language
+
 # Results of a move: either the focus moved, or it hit an edge the screen
 # may turn into a zone change (grid -> categories -> rail).
 MOVED, EDGE_LEFT, EDGE_RIGHT, EDGE_UP, EDGE_DOWN, STAY = "moved", "left", "right", "up", "down", "stay"
@@ -212,20 +217,25 @@ class PixmapCache(object):
         self.used = 0
 
 
+# Letters of the TV's language (Latin plus its own letters), then digits and
+# signs. At most 35 keys: five rows of seven.
 LAYOUTS = {
-    "ru": u"абвгдеёжзийклмнопрстуфхцчшщъыьэюя-:",
     "en": u"abcdefghijklmnopqrstuvwxyz-:",
-    "num": u"1234567890.,!?'&()+#№/",
+    "tr": u"abcçdefgğhıijklmnoöpqrsştuüvwxyz-:",
+    "de": u"abcdefghijklmnopqrstuvwxyzäöüß-:",
+    "num": u"1234567890.,!?'&()+#%/",
 }
-SPECIAL = [("space", u"Пробел"), ("erase", u"⌫"), ("layout", u"ABC")]
+SPECIAL = [("space", N_("Space")), ("erase", N_("Delete")), ("layout", u"123")]
 
 
 class Keyboard(object):
     """On-screen keyboard: a letter grid plus a row of wide keys."""
 
-    def __init__(self, cols=7):
+    def __init__(self, cols=7, lang=None):
         self.cols = cols
-        self.layout = "ru"
+        lang = language() if lang is None else lang
+        self.letters = lang if lang in LAYOUTS and lang != "num" else "en"
+        self.layout = self.letters
         self.focus = 0
         self.text = u""
 
@@ -308,7 +318,7 @@ class Keyboard(object):
             return False
         if kind == "erase":
             return self.erase()
-        self.layout = {"ru": "en", "en": "num", "num": "ru"}[self.layout]
+        self.layout = self.letters if self.layout == "num" else "num"
         self.focus = min(self.focus, self.special_start() + 2)
         return False
 
@@ -325,4 +335,13 @@ class Keyboard(object):
         return False
 
     def layout_label(self):
-        return {"ru": u"ABC", "en": u"123", "num": u"АБВ"}[self.layout]
+        return u"ABC" if self.layout == "num" else u"123"
+
+    def label(self, char):
+        """A key's capital, as printed on it: Turkish has İ/i and I/ı, and
+        ß has no capital of its own."""
+        if self.letters == "tr" and char in (u"i", u"ı"):
+            return u"İ" if char == u"i" else u"I"
+        if char == u"ß":
+            return char
+        return char.upper()

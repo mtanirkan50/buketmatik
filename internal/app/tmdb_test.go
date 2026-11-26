@@ -143,7 +143,7 @@ func TestTMDBMatchesMovieByTitleAndYear(t *testing.T) {
 	if s.Hits("search/movie") != 1 || s.Hits("movie") != 1 || s.Hits("search/tv") != 0 {
 		t.Fatalf("requests: search %d details %d", s.Hits("search/movie"), s.Hits("movie"))
 	}
-	if langs := s.Languages(); langs[0] != "ru-RU" {
+	if langs := s.Languages(); langs[0] != "en-US" {
 		t.Fatalf("default language: %v", langs)
 	}
 	again, _ := a.TMDBFor(ctx, "portal", vodMovie("m1", "The Matrix", "", "1999"))
@@ -530,7 +530,7 @@ func TestTMDBArtworkPassesThroughWithinLimits(t *testing.T) {
 func TestTMDBSettings(t *testing.T) {
 	s := fakeTMDB(t)
 	a, _ := tmdbTestApp(t, s, false)
-	if st := a.TMDBStatus(); st.Enabled || st.KeySet || st.Language != "ru-RU" {
+	if st := a.TMDBStatus(); st.Enabled || st.KeySet || st.Language != "en-US" {
 		t.Fatalf("defaults %+v", st)
 	}
 	bad := "not a key!"
@@ -557,12 +557,12 @@ func TestTMDBSettings(t *testing.T) {
 	ctx := context.Background()
 	a.TMDBFor(ctx, "portal", vodMovie("m", "The Matrix", "", "1999"))
 	n := s.Hits("")
-	lang = "en-US"
-	if st, _ := a.UpdateTMDB(TMDBUpdate{Language: &lang}); st.Language != "en-US" {
+	lang = "de-DE"
+	if st, _ := a.UpdateTMDB(TMDBUpdate{Language: &lang}); st.Language != "de-DE" {
 		t.Fatal("language")
 	}
 	a.TMDBFor(ctx, "portal", vodMovie("m", "The Matrix", "", "1999"))
-	if s.Hits("") == n || s.Languages()[len(s.Languages())-1] != "en-US" {
+	if s.Hits("") == n || s.Languages()[len(s.Languages())-1] != "de-DE" {
 		t.Fatal("a new language must drop the cached answers")
 	}
 
@@ -578,7 +578,7 @@ func TestTMDBSettings(t *testing.T) {
 	if res := a.TestTMDB(ctx, ""); !res.OK {
 		t.Fatalf("stored key test: %+v", res)
 	}
-	if res := a.TestTMDB(ctx, "OTHERkey0123456789OTHERkey012345"); res.OK || !strings.Contains(res.Error, "Ключ не подошёл") {
+	if res := a.TestTMDB(ctx, "OTHERkey0123456789OTHERkey012345"); res.OK || !strings.Contains(res.Error, "The key did not work") {
 		t.Fatalf("wrong key test: %+v", res)
 	}
 	// Testing a wrong key must not block the saved one.

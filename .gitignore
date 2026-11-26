@@ -2,3 +2,6 @@ dev/
 dist/
 __pycache__/
 *.pyc
+
+# Local receiver settings with a real portal and MAC: never in the repository.
+/config.xml

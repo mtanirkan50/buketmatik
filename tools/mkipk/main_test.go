@@ -47,6 +47,8 @@ func TestValidateBinary(t *testing.T) {
 	}{
 		{"legacy DM520", "all", elfFixture(elf.EM_MIPS, elf.ELFCLASS32, elf.ELFDATA2LSB, false), ""},
 		{"Vu+ ARM", "vuuno4kse", elfFixture(elf.EM_ARM, elf.ELFCLASS32, elf.ELFDATA2LSB, false), ""},
+		{"Vu+ Zero 4K ARM", "vuzero4k", elfFixture(elf.EM_ARM, elf.ELFCLASS32, elf.ELFDATA2LSB, false), ""},
+		{"MIPS in Zero 4K package", "vuzero4k", elfFixture(elf.EM_MIPS, elf.ELFCLASS32, elf.ELFDATA2LSB, false), "EM_ARM"},
 		{"MIPS in Vu+ package", "vuuno4kse", elfFixture(elf.EM_MIPS, elf.ELFCLASS32, elf.ELFDATA2LSB, false), "EM_ARM"},
 		{"ARM in DM520 package", "all", elfFixture(elf.EM_ARM, elf.ELFCLASS32, elf.ELFDATA2LSB, false), "EM_MIPS"},
 		{"big endian ARM", "vuuno4kse", elfFixture(elf.EM_ARM, elf.ELFCLASS32, elf.ELFDATA2MSB, false), "little-endian"},
@@ -70,12 +72,35 @@ func TestValidateBinary(t *testing.T) {
 	}
 }
 
+// The Zero 4K package pulls the players and the guide importer from the
+// receiver's feed; the other builds keep their old, dependency-free control.
+func TestControlRecommendsTheReceiverPlugins(t *testing.T) {
+	zero := controlFile("1.0", "vuzero4k")
+	for _, want := range []string{"Architecture: vuzero4k\n", "Recommends: enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport\n"} {
+		if !strings.Contains(zero, want) {
+			t.Errorf("control lacks %q:\n%s", want, zero)
+		}
+	}
+	if strings.Contains(zero, "Depends:") {
+		t.Errorf("a hard dependency would fail the install without the feed:\n%s", zero)
+	}
+	for _, arch := range []string{"all", "vuuno4kse"} {
+		if c := controlFile("1.0", arch); strings.Contains(c, "Recommends") {
+			t.Errorf("%s must stay as before:\n%s", arch, c)
+		}
+	}
+	if !strings.HasSuffix(zero, "\n") || strings.Contains(zero, "\n\n") {
+		t.Errorf("control must be one block ending in a newline:\n%q", zero)
+	}
+}
+
 func TestReceiverBuildsStaySeparate(t *testing.T) {
 	for _, target := range []struct {
 		name, env, output, pack string
 	}{
 		{"ipk", "GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0", "dist/dreaminator", "dist/dreaminator_0.11.0-r3_all.ipk"},
 		{"ipk-vuuno4kse", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuuno4kse/dreaminator", "dist/dreaminator_0.11.0-r3_vuuno4kse.ipk"},
+		{"ipk-vuzero4k", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuzero4k/dreaminator", "dist/dreaminator_0.11.0-r3_vuzero4k.ipk"},
 	} {
 		t.Run(target.name, func(t *testing.T) {
 			cmd := exec.Command("make", "-n", "SIM_ARCH=arm64", "VERSION=0.11.0-r3", target.name)
@@ -91,6 +116,9 @@ func TestReceiverBuildsStaySeparate(t *testing.T) {
 			}
 			if target.name == "ipk-vuuno4kse" && !strings.Contains(string(out), "-arch vuuno4kse") {
 				t.Errorf("Vu+ package must declare its receiver architecture:\n%s", out)
+			}
+			if target.name == "ipk-vuzero4k" && !strings.Contains(string(out), "-arch vuzero4k") {
+				t.Errorf("Zero 4K package must declare its receiver architecture:\n%s", out)
 			}
 		})
 	}

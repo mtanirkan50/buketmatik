@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 type Options struct {
@@ -60,18 +62,18 @@ func Open(ctx context.Context, o Options, url string) (io.ReadCloser, error) {
 	} else {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
-			return nil, fmt.Errorf("неверная ссылка: %w", err)
+			return nil, fmt.Errorf(i18n.T("Invalid link: %w"), err)
 		}
 		if o.UserAgent != "" {
 			req.Header.Set("User-Agent", o.UserAgent)
 		}
 		resp, err := Client(o).Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("не удалось подключиться: %w", err)
+			return nil, fmt.Errorf(i18n.T("Could not connect: %w"), err)
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
-			return nil, fmt.Errorf("сервер ответил: %s", resp.Status)
+			return nil, errors.New(i18n.T("The server answered: %s", resp.Status))
 		}
 		rc = resp.Body
 	}
@@ -81,13 +83,13 @@ func Open(ctx context.Context, o Options, url string) (io.ReadCloser, error) {
 		gz, err := gzip.NewReader(br)
 		if err != nil {
 			rc.Close()
-			return nil, fmt.Errorf("архив повреждён: %w", err)
+			return nil, fmt.Errorf(i18n.T("The compressed file is damaged: %w"), err)
 		}
 		return &body{gz, []io.Closer{gz, rc}}, nil
 	}
 	if m, _ := br.Peek(len(xzMagic)); bytes.Equal(m, xzMagic) {
 		rc.Close()
-		return nil, errors.New("архивы .xz пока не поддерживаются — нужна ссылка на .xml или .gz")
+		return nil, i18n.Error(".xz archives are not supported yet — a link to .xml or .gz is needed")
 	}
 	return &body{br, []io.Closer{rc}}, nil
 }

@@ -290,6 +290,10 @@ main {
   vertical-align: middle;
 }
 .badge.warn { background: var(--danger-soft); color: var(--danger); }
+.row-title .badge { margin-left: 8px; }
+.view-head .badge { flex: none; }
+.hint.warn { color: var(--danger); }
+.hint.warn[hidden] { display: none; }
 
 .status-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; margin-top: 6px; }
 .status-line.error { color: var(--danger); }

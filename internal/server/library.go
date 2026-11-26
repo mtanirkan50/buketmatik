@@ -8,8 +8,8 @@ import (
 	"dreaminator/internal/app"
 )
 
-// libraryRoutes serve the TV catalog's "Избранное" and "Недавние" (see
-// app/library.go). Favorite channels are the channel list "Избранное":
+// libraryRoutes serve the TV catalog's "Favorites" and "Recent" (see
+// app/library.go). Favorite channels are the channel list "Favorites":
 // the TV sends it to the receiver with POST /api/apply when the catalog
 // closes.
 func (s *server) libraryRoutes(mux *http.ServeMux) {

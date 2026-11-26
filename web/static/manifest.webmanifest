@@ -1,8 +1,8 @@
 {
   "name": "Dreaminator",
   "short_name": "Dreaminator",
-  "description": "Плейлисты и избранное для ресивера Dreambox",
-  "lang": "ru",
+  "description": "Playlists and favorites for your Enigma2 receiver",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

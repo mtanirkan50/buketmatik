@@ -160,7 +160,7 @@ func TestAccountAndProbe(t *testing.T) {
 	if acc == nil || acc.Expires == nil || acc.Plan != "Базовый" {
 		t.Fatalf("account after refresh = %+v", acc)
 	}
-	if s := a.Summary(); !strings.HasPrefix(s.Subscription, "до ") {
+	if s := a.Summary(); !strings.HasPrefix(s.Subscription, "until ") {
 		t.Fatalf("summary subscription = %q", s.Subscription)
 	}
 
@@ -169,7 +169,7 @@ func TestAccountAndProbe(t *testing.T) {
 	a.mu.Lock()
 	a.source(src.ID).Account.Expires = &soon
 	a.mu.Unlock()
-	if p := a.Summary().Problems; len(p) != 1 || !strings.Contains(p[0], "заканчивается через") {
+	if p := a.Summary().Problems; len(p) != 1 || !strings.Contains(p[0], "ends in") {
 		t.Fatalf("problems = %q", p)
 	}
 

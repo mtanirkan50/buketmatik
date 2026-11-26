@@ -23,6 +23,7 @@ import (
 	"strconv"
 
 	"dreaminator/internal/brand"
+	"dreaminator/internal/pngutil"
 
 	"golang.org/x/image/vector"
 )
@@ -44,6 +45,10 @@ type spec struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-rgba" {
+		rewriteRGBA(os.Args[2:])
+		return
+	}
 	plugin := "plugin/Dreaminator"
 	out, err := exec.Command("python3", filepath.Join(plugin, "ui_theme.py")).Output()
 	if err != nil {
@@ -401,10 +406,38 @@ func write(path string, img image.Image) error {
 	if err != nil {
 		return err
 	}
-	enc := png.Encoder{CompressionLevel: png.BestCompression}
-	if err := enc.Encode(f, img); err != nil {
+	// Opaque pictures as RGBA too: older Enigma2 builds (VTi) do not load
+	// RGB-only PNGs and report "pixmap file … not found!".
+	if err := pngutil.Encode(f, img); err != nil {
 		f.Close()
 		return err
 	}
 	return f.Close()
+}
+
+// rewriteRGBA re-encodes existing PNGs as RGBA without changing a pixel:
+// go run ./tools/genui -rgba plugin/Dreaminator/ui/*/name.png
+func rewriteRGBA(paths []string) {
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		img, err := png.Decode(f)
+		f.Close()
+		if err != nil {
+			log.Fatalf("%s: %v", p, err)
+		}
+		out, err := os.Create(p)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := pngutil.EncodeRGBA(out, img); err != nil {
+			log.Fatalf("%s: %v", p, err)
+		}
+		if err := out.Close(); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("RGBA:", p)
+	}
 }

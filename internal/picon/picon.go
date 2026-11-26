@@ -11,12 +11,15 @@ import (
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
-	"image/png"
+	_ "image/png" // logos in PNG
 	"os"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/image/draw"
+
+	"dreaminator/internal/i18n"
+	"dreaminator/internal/pngutil"
 	_ "golang.org/x/image/webp"
 )
 
@@ -82,16 +85,16 @@ func Render(data []byte) ([]byte, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		if bytes.Contains(data[:min(len(data), 512)], []byte("<svg")) {
-			return nil, errors.New("логотип в SVG — не поддерживается")
+			return nil, i18n.Error("The logo is an SVG — not supported")
 		}
-		return nil, fmt.Errorf("не картинка: %w", err)
+		return nil, fmt.Errorf(i18n.T("Not a picture: %w"), err)
 	}
 	if cfg.Width*cfg.Height > maxPixels || cfg.Width == 0 || cfg.Height == 0 {
-		return nil, fmt.Errorf("слишком большая картинка %dx%d", cfg.Width, cfg.Height)
+		return nil, errors.New(i18n.T("The picture is too large (%dx%d)", cfg.Width, cfg.Height))
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%s не читается: %w", format, err)
+		return nil, fmt.Errorf(i18n.T("The %s file cannot be read: %w"), format, err)
 	}
 
 	// Trim fully transparent borders so small logos with big padding fill
@@ -112,9 +115,10 @@ func Render(data []byte) ([]byte, error) {
 	target := image.Rect((Width-w)/2, (Height-h)/2, (Width-w)/2+w, (Height-h)/2+h)
 	draw.CatmullRom.Scale(dst, target, src, b, draw.Over, nil)
 
+	// A logo on a light plate is opaque: pngutil keeps it RGBA, which every
+	// Enigma2 build loads (VTi shows no picon for an RGB-only PNG).
 	var out bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestCompression}
-	if err := enc.Encode(&out, dst); err != nil {
+	if err := pngutil.Encode(&out, dst); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"dreaminator/internal/app"
+	"dreaminator/internal/i18n"
 )
 
 var started = time.Now()
@@ -34,6 +35,12 @@ func New(a *app.App, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.View())
 	})
+	// The interface language follows the receiver's menu language (or the
+	// <language> of config.xml); the page loads i18n/<lang>.json with it.
+	mux.HandleFunc("GET /api/lang", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]any{"lang": i18n.Lang(), "languages": i18n.Languages})
+	})
 	mux.HandleFunc("GET /api/box", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.Box(r.Context()))
 	})
@@ -49,7 +56,7 @@ func New(a *app.App, static fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/qr.png", func(w http.ResponseWriter, r *http.Request) {
 		urls := a.TabletURLs()
 		if len(urls) == 0 {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "у ресивера нет адреса в сети"})
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": i18n.T("The receiver has no network address")})
 			return
 		}
 		size, _ := strconv.Atoi(r.URL.Query().Get("size"))
@@ -268,16 +275,16 @@ func readUpload(w http.ResponseWriter, r *http.Request, handle func(filename str
 	r.Body = http.MaxBytesReader(w, r.Body, app.MaxUpload+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, errors.New("ожидался файл плейлиста")
+		return nil, i18n.Error("A playlist file was expected")
 	}
 	fields := map[string]string{}
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
-			return nil, errors.New("файл не выбран")
+			return nil, i18n.Error("No file was chosen")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("файл не дошёл до ресивера: %w", err)
+			return nil, fmt.Errorf(i18n.T("The file did not reach the receiver: %w"), err)
 		}
 		if part.FormName() == "file" {
 			return handle(part.FileName(), part, fields)
@@ -289,7 +296,7 @@ func readUpload(w http.ResponseWriter, r *http.Request, handle func(filename str
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(v); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "неверный запрос: " + err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("Invalid request: %v", err)})
 		return false
 	}
 	return true

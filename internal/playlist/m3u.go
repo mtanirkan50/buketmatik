@@ -6,12 +6,13 @@ import (
 	"bufio"
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"dreaminator/internal/i18n"
 )
 
 type Channel struct {
@@ -203,13 +204,13 @@ func ParseM3U(r io.Reader) (Result, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return res, fmt.Errorf("не удалось прочитать плейлист: %w", err)
+		return res, fmt.Errorf(i18n.T("Could not read the playlist: %w"), err)
 	}
 	if !sawHeader && !sawEntries {
-		return res, errors.New("это не плейлист M3U — проверьте ссылку или файл")
+		return res, i18n.Error("This is not an M3U playlist — check the link or the file")
 	}
 	if len(res.Channels) == 0 {
-		return res, errors.New("в плейлисте не найдено ни одного телеканала")
+		return res, i18n.Error("No TV channels were found in the playlist")
 	}
 	return res, nil
 }

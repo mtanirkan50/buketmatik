@@ -1,12 +1,13 @@
 package playlist
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 // Catchup is a channel's archive (catch-up): how a past programme is asked
@@ -79,7 +80,7 @@ func parseCatchup(a, header map[string]string) *Catchup {
 	return &Catchup{Mode: m, Days: days, Source: get("catchup-source")}
 }
 
-var ErrCatchup = errors.New("у канала нет архива в понятном формате")
+var ErrCatchup = i18n.Error("The channel has no catch-up in a known format")
 
 // URL is the address of what was on air from start to stop on a channel
 // whose live stream is stream; now is the moment of the request. For a

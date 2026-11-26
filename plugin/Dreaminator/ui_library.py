@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Favorites and recents of the TV catalog: requests and words, no widgets.
 
-Favorite channels are the channel list "Избранное" of the service (the same
+Favorite channels are the favorites channel list of the service (the same
 list the tablet edits); favorite films and series and the recents live in
 the service's library. Rows of these lists come from every source and carry
 their own source id, persistent id and navigation key.
@@ -10,26 +10,30 @@ from __future__ import absolute_import
 
 try:
     from . import ui_api, ui_theme as T
+    from .i18n import N_, _
 except (ImportError, ValueError):
     import ui_api
     import ui_theme as T
+    from i18n import N_, _
 
 SECTIONS = ("favorites", "recent")
 # Enigma2 reads keymap.xml once per run. Until a press arrives as "okDown",
 # the loaded keymap may be an older one (OK on the press, no "okDown"): then
 # a release must not be taken for a press that went to another screen.
 OK_DOWN_SEEN = [False]
-TITLES = {"favorites": "Избранное", "recent": "Недавние"}
+# English; translated where shown.
+TITLES = {"favorites": N_("Favorites"), "recent": N_("Recents")}
 HOME = "/api/catalog/home"
 FAVORITES = "/api/catalog/favorites"
 EMPTY = {
-    "favorites": ("В избранном пока ничего нет", "Долгое OK на канале, фильме или сериале добавляет его сюда"),
-    "recent": ("Вы ещё ничего не смотрели из каталога", "Здесь появятся 30 последних каналов, фильмов и сериалов"),
+    "favorites": (N_("No favorites yet"), N_("Hold OK on a channel, movie or series to add it here")),
+    "recent": (N_("Nothing from the catalog watched yet"), N_("The last 30 channels, movies and series will appear here")),
 }
 
 
 def categories(home, section):
-    """Non-empty categories of one list ("Каналы", "Фильмы и сериалы")."""
+    """Non-empty categories of one list (channels; movies and series), named
+    by the service."""
     return [c for c in (home or {}).get(section) or [] if c.get("count")]
 
 
@@ -61,25 +65,28 @@ def favorite_message(item, result):
     added = bool(result.get("fav"))
     if not result.get("channel"):
         if added:
-            return "«%s» — в избранном" % name_of(item), "Раздел «Избранное» — вверху панели слева"
-        return "«%s» убран из избранного" % name_of(item), ""
-    lst = name_of({"name": result.get("list") or "Избранное"}, 20)
+            return (_("“{name}” added to favorites", name=name_of(item)),
+                    _("“Favorites” is at the top of the panel on the left"))
+        return _("“{name}” removed from favorites", name=name_of(item)), ""
+    # The service names the list (in the TV's language).
+    lst = name_of({"name": result.get("list") or _("Favorites")}, 20)
     if added:
-        text = "«%s» — в списке «%s»" % (name_of(item, 20), lst)
-        hint = "В списке каналов ТВ — после закрытия каталога"
+        text = _("“{name}” added to “{list}”", name=name_of(item, 20), list=lst)
+        hint = _("On the TV's channel list once the catalog closes")
     else:
-        text = "«%s» убран из списка «%s»" % (name_of(item, 18), lst)
-        hint = "Список каналов ТВ обновится после закрытия каталога"
+        text = _("“{name}” removed from “{list}”", name=name_of(item, 18), list=lst)
+        hint = _("The TV's channel list updates once the catalog closes")
     if result.get("created"):
-        hint = "Список «%s» создан заново · на ТВ — после закрытия каталога" % lst
+        hint = _("List “{list}” created again · on the TV once the catalog closes", list=lst)
     elif result.get("unsent"):
         # Sending the list also sends what the tablet has not sent yet.
-        hint = "При закрытии на ТВ уйдут и неотправленные правки с планшета"
+        hint = _("Closing also sends the tablet's unsent changes to the TV")
     return text, hint
 
 
 def missing_message(item):
-    return "«%s» нет в плейлисте" % name_of(item), "Провайдер убрал канал · долгое OK — убрать из списка"
+    return (_("“{name}” is not in the playlist", name=name_of(item)),
+            _("The provider removed the channel · hold OK — remove from the list"))
 
 
 def close_catalog(apply_channels):

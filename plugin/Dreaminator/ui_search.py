@@ -13,11 +13,13 @@ from Components.Pixmap import Pixmap
 
 try:
     from . import ui_api, ui_theme as T
+    from .i18n import _, _n
     from .ui_models import EDGE_DOWN, EDGE_LEFT, EDGE_RIGHT, EDGE_UP, MOVED, Keyboard, SPECIAL
     from .ui_widgets import ChannelList, PosterGrid, color, font, move, visible
 except (ImportError, ValueError):
     import ui_api
     import ui_theme as T
+    from i18n import _, _n
     from ui_models import EDGE_DOWN, EDGE_LEFT, EDGE_RIGHT, EDGE_UP, MOVED, Keyboard, SPECIAL
     from ui_widgets import ChannelList, PosterGrid, color, font, move, visible
 
@@ -87,7 +89,7 @@ class SearchPanel(object):
             out.append(s.label("kw_%d" % i, x, y, WIDE_W, K["key_h"], 24, T.TEXT, halign="center", z=3))
         out.append(s.pixmap("k_focus", K["x"], K["y"], K["key_w"], K["key_h"], z=2, asset="pill_key"))
         out.append(s.pixmap("kw_focus", K["x"], K["y"], WIDE_W, K["key_h"], z=2, asset="pill_key_wide"))
-        for i, (_, label) in enumerate(T.SEARCH_SCOPES):
+        for i in range(len(T.SEARCH_SCOPES)):
             x = K["x"] + i * (176 + 12)
             out.append(s.pixmap("scp_%d" % i, x, SCOPE_Y, 176, 52, z=1, asset="chip_scope"))
             out.append(s.pixmap("scf_%d" % i, x, SCOPE_Y, 176, 52, z=2, asset="chip_scope_focus"))
@@ -118,7 +120,7 @@ class SearchPanel(object):
         return [(key, label) for key, label in T.SEARCH_SCOPES if self.shell.has(key)]
 
     def source_changed(self):
-        keys = [key for key, _ in self.scopes()]
+        keys = [key for key, label in self.scopes()]
         if self.scope not in keys:
             self.scope = keys[0]
             self.reset_results()
@@ -151,7 +153,7 @@ class SearchPanel(object):
         special = row == self.kb.special_row()
         for i in range(K["cols"] * KEY_ROWS):
             if i < len(keys):
-                sc["k_%d" % i].setText(ui_api.text(keys[i].upper()))
+                sc["k_%d" % i].setText(ui_api.text(self.kb.label(keys[i])))
                 sc["k_%d" % i].show()
                 sc["kp_%d" % i].show()
                 on = focused and not special and i == self.kb.focus
@@ -159,9 +161,8 @@ class SearchPanel(object):
             else:
                 sc["k_%d" % i].hide()
                 sc["kp_%d" % i].hide()
-        labels = {"space": "Пробел", "erase": "Стереть", "layout": self.kb.layout_label()}
-        for i, (kind, _) in enumerate(SPECIAL):
-            sc["kw_%d" % i].setText(ui_api.text(labels[kind]))
+        for i, (kind, label) in enumerate(SPECIAL):
+            sc["kw_%d" % i].setText(ui_api.text(self.kb.layout_label() if kind == "layout" else _(label)))
             sc["kw_%d" % i].show()
             sc["kwp_%d" % i].show()
             color(sc, "kw_%d" % i, T.ON_ACCENT if focused and special and col == i else T.TEXT)
@@ -188,7 +189,7 @@ class SearchPanel(object):
                 continue
             key, label = scopes[i]
             focused = sc.zone == "scope" and i == self.scope_focus
-            sc["sc_%d" % i].setText(label)
+            sc["sc_%d" % i].setText(_(label))
             sc["sc_%d" % i].show()
             visible(sc["scf_%d" % i], focused)
             visible(sc["scp_%d" % i], not focused)
@@ -201,7 +202,7 @@ class SearchPanel(object):
             sc["q_text"].setText(ui_api.text(self.kb.text + u"|"))
             color(sc, "q_text", T.TEXT)
         else:
-            sc["q_text"].setText("Название…")
+            sc["q_text"].setText(_("Title…"))
             color(sc, "q_text", T.MUTED)
 
     def render_status(self):
@@ -209,30 +210,33 @@ class SearchPanel(object):
         r = self.result or {}
         line, hint = "", ""
         if self.state == "idle":
-            line, hint = "Наберите название", "Ищем на выбранном портале, в разделе ниже"
+            line, hint = _("Type a title"), _("Searches the selected portal, in the section below")
         elif self.state == "short":
-            line = "Введите хотя бы две буквы"
+            line = _("Type at least two letters")
         elif self.state == "loading":
-            line = "Ищу…"
+            line = _("Searching…")
         elif self.state == "error":
-            line, hint = self.error_text, "Жёлтая — повторить"
+            line, hint = self.error_text, _("Yellow — retry")
         else:
             count = self.content().count()
             more = "" if self.content().listing.complete() else "+"
             scope = r.get("scope")
             query = ui_api.text(r.get("query") or self.query)
             if not count:
-                line = "Ничего не найдено по «%s»" % query
+                line = _("Nothing found for “{query}”", query=query)
             elif scope == "channels":
-                line = "Найдено каналов: %d%s" % (count, more)
+                line = _("Channels found: {count}", count="%d%s" % (count, more))
             else:
-                line = "Найдено: %d%s" % (count, more)
+                line = _("Found: {count}", count="%d%s" % (count, more))
             if scope == "server":
-                hint = "Поиск на сервере портала"
+                hint = _("Searched on the portal's server")
             elif scope == "channels":
-                hint = "Поиск по всем телеканалам портала"
+                hint = _("Searched all of the portal's channels")
             elif scope == "loaded":
-                hint = "Портал не умеет искать — проверены только открытые страницы (%d)" % int(r.get("searched") or 0)
+                # searched: the titles of the pages opened so far
+                hint = _n(int(r.get("searched") or 0),
+                          "The portal cannot search — only {n} loaded title was checked",
+                          "The portal cannot search — only {n} loaded titles were checked")
         sc["q_status"].setText(line)
         sc["q_status2"].setText(hint)
         color(sc, "q_status", T.ERROR if self.state == "error" else T.TEXT)
@@ -295,7 +299,7 @@ class SearchPanel(object):
             content.listing.fail(n, problem)
             if n == 1:
                 self.state = "error"
-                self.error_text = {"network": "Нет связи с порталом", "service": problem.message}.get(problem.kind, problem.message)
+                self.error_text = _("No connection to the portal") if problem.kind == "network" else problem.message
                 self.render_status()
 
         self.shell.api(path, ok, fail, guard=False)
@@ -323,7 +327,7 @@ class SearchPanel(object):
             self.shell.set_zone("content")
             return
         if result == EDGE_DOWN:
-            self.scope_focus = [k for k, _ in self.scopes()].index(self.scope)
+            self.scope_focus = [k for k, label in self.scopes()].index(self.scope)
             self.shell.set_zone("scope")
             return
         self.render_keys()

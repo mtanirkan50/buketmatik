@@ -114,7 +114,7 @@ func (a *App) ResolveStalker(ctx context.Context, sourceID, channelID string) (s
 
 	u, err := c.Resolve(ctx, sc)
 	if err != nil {
-		a.log.Printf("stalker: канал %s: %v", channelID, err)
+		a.log.Printf("stalker: channel %s: %v", channelID, err)
 	}
 	return u, err
 }

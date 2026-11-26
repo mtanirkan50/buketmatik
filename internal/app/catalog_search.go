@@ -132,8 +132,8 @@ func (a *App) localSearch(id, section, q string, page int) (CatalogSearchResult,
 	return CatalogSearchResult{CatalogCards: Cards(pg), Query: q, Scope: "loaded", Searched: searched}, nil
 }
 
-// searchWords folds case, ё and punctuation so "Матрица: перезагрузка" and
-// "матрица перезагрузка" find the same titles.
+// searchWords folds case, the Cyrillic yo (into ye) and punctuation so
+// "The Matrix: Reloaded" and "the matrix reloaded" find the same titles.
 func searchWords(s string) []string {
 	return strings.Fields(strings.Map(func(r rune) rune {
 		r = unicode.ToLower(r)

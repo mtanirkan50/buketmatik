@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,13 +18,14 @@
     <div class="brand"><img class="brand-mark" src="icon.svg" alt=""><span>Dreaminator</span></div>
     <div id="box-status" class="box-status"></div>
   </header>
+  <!-- English here; app.js translates these labels at startup. -->
   <nav class="nav">
-    <a href="#/channels" data-tab="channels" data-icon="tv">Каналы</a>
-    <a href="#/lists" data-tab="lists" data-icon="list">Мои списки</a>
-    <a href="#/sources" data-tab="sources" data-icon="link">Плейлисты</a>
-    <a href="#/settings" data-tab="settings" data-icon="sliders">Настройки</a>
+    <a href="#/channels" data-tab="channels" data-icon="tv">Channels</a>
+    <a href="#/lists" data-tab="lists" data-icon="list">My lists</a>
+    <a href="#/sources" data-tab="sources" data-icon="link">Playlists</a>
+    <a href="#/settings" data-tab="settings" data-icon="sliders">Settings</a>
   </nav>
-  <main id="view"><div class="loading">Загрузка…</div></main>
+  <main id="view"><div class="loading">Loading…</div></main>
   <div id="applybar"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="app.js"></script>

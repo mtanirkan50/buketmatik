@@ -120,7 +120,7 @@ func TestLoginAndBlockedMAC(t *testing.T) {
 	portal := newPortal()
 	portal.Login, portal.Password = "dad", "secret"
 	c, _ := client(t, portal, "00:1A:79:12:34:56", Identity{})
-	if _, err := c.Genres(ctx); !errors.Is(err, ErrAuth) || !strings.Contains(err.Error(), "логин") {
+	if _, err := c.Genres(ctx); !errors.Is(err, ErrAuth) || !strings.Contains(err.Error(), "username") {
 		t.Fatalf("missing login: %v", err)
 	}
 	c, _ = client(t, portal, "00:1A:79:12:34:56", Identity{Login: "dad", Password: "secret"})
@@ -129,6 +129,7 @@ func TestLoginAndBlockedMAC(t *testing.T) {
 	}
 
 	c, _ = client(t, newPortal(), "AA:BB:CC:00:00:01", Identity{})
+	// The portal's own block message (provider text) reaches the user.
 	if _, err := c.Genres(ctx); !errors.Is(err, ErrAuth) || !strings.Contains(err.Error(), "не зарегистрирован") {
 		t.Fatalf("blocked MAC: %v", err)
 	}

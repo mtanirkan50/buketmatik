@@ -22,7 +22,7 @@ class BouquetTest(unittest.TestCase):
             entries = plugin.Plugins()
             matches = [p for p in entries if p.where == "channelmenu"]
             self.assertEqual(len(matches), 1)
-            self.assertEqual(matches[0].name, "Архив Dreaminator")
+            self.assertEqual(matches[0].name, "Dreaminator catch-up")
             session = Session()
             matches[0].fnc(session, service=eServiceReference(REF))
             cls, args = session.opened[-1]
@@ -61,7 +61,7 @@ class BouquetTest(unittest.TestCase):
         session = Session()
         menu = Context(session, Selection())
         self.assertEqual(Context.calls, 1)
-        self.assertEqual([e[0][0] for e in menu["menu"].list], ["Архив Dreaminator", "Existing action"])
+        self.assertEqual([e[0][0] for e in menu["menu"].list], ["Dreaminator catch-up", "Existing action"])
         menu["menu"].list[0][0][1]()
         self.assertEqual(session.opened[-1][1], (REF,))
         self.assertEqual(menu.closed_with, ())
@@ -164,7 +164,7 @@ class BouquetTest(unittest.TestCase):
         screen = ui_bouquet.BouquetArchiveScreen(Session(), REF)
         screen.resolved(dict(FOUND, item=dict(FOUND["item"], archive=0)))
         self.assertEqual(screen.session.opened, [])
-        self.assertIn("нет архива", screen["status"].getText())
+        self.assertIn("no catch-up", screen["status"].getText())
 
     def test_failure_is_retryable_and_repeat_presses_share_one_lookup(self):
         import ui_bouquet
@@ -177,7 +177,7 @@ class BouquetTest(unittest.TestCase):
             screen.load()
             self.assertEqual(len(q.pending("/service")), 1)
             q.take("/service").error(http_error(404, {"error": "missing", "code": "missing"}))
-            self.assertIn("нет в плейлистах", screen["status"].getText())
+            self.assertIn("not in the Dreaminator playlists", screen["status"].getText())
             screen["actions"].actions["yellow"]()
             self.assertEqual(len(q.pending("/service")), 1)
         finally:
@@ -193,14 +193,14 @@ class BouquetTest(unittest.TestCase):
             harness.layout(screen)
             current, future = programme("Current", -1200), programme("Future", 2400)
             q.take("/epg?").complete({"archive": 3, "days": [0], "programmes": [current, future]})
-            self.assertIn("OK — с начала", screen["hint"].getText())
-            self.assertNotIn("смотреть канал", screen["hint"].getText())
+            self.assertIn("OK — from the start", screen["hint"].getText())
+            self.assertNotIn("watch the channel", screen["hint"].getText())
             screen.key_ok()
             self.assertEqual(q.take("/play").args[1]["start"], current["start"])
             screen.playing = False
             screen.model.focus = 1
             screen.key_ok()
-            self.assertIn("ещё не началась", screen["msg"].getText())
+            self.assertIn("has not started yet", screen["msg"].getText())
             self.assertFalse(q.pending("/play"))
             self.assertFalse(hasattr(screen, "closed_with"))
         finally:

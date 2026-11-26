@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +15,7 @@ import (
 
 	"dreaminator/internal/enigma"
 	"dreaminator/internal/epg"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 	"dreaminator/internal/stalker"
 )
@@ -47,7 +47,7 @@ const (
 	guideNowKeys       = 60      // channels per /now request
 )
 
-var errGuideProvider = errors.New("источник не отдал программу передач")
+var errGuideProvider = i18n.Error("The source did not provide a programme guide")
 
 type guideIndex struct {
 	mu           sync.Mutex
@@ -106,7 +106,7 @@ func (a *App) LoadGuides() {
 		g, refs, err := epg.DecodeGuide(bytes.NewReader(data))
 		switch {
 		case err != nil:
-			a.log.Printf("программа передач плейлистов не прочитана: %v", err)
+			a.log.Printf("playlist guide not read: %v", err)
 		case g.To.After(a.now().Add(-playlist.MaxCatchupDays * archiveDay)):
 			// After days off it holds only the past: the pass that runs soon
 			// after such a start keeps that in the archive.
@@ -163,7 +163,7 @@ func (a *App) loadListsGuide(gen uint64) {
 	gi.listsTried = now
 	if err != nil {
 		if !os.IsNotExist(err) {
-			a.log.Printf("программа передач для каталога: %v", err)
+			a.log.Printf("guide for the catalog: %v", err)
 		}
 		return
 	}
@@ -198,7 +198,7 @@ func (a *App) guideBuilt(g *epg.Guide, refs map[string]epg.GuideRef) {
 	var buf bytes.Buffer
 	if err := g.Encode(&buf, refs); err == nil {
 		if err := enigma.WriteFileAtomic(a.playlistGuidePath(), buf.Bytes()); err != nil {
-			a.log.Printf("программа передач плейлистов не сохранена: %v", err)
+			a.log.Printf("playlist guide not saved: %v", err)
 		}
 	}
 	gi := &a.guide
@@ -459,7 +459,7 @@ func (a *App) liveGuide(ctx context.Context, sourceID, channelID string) (channe
 	if fetchShort != nil {
 		progs, err := fetchShort(ctx)
 		if err != nil {
-			a.log.Printf("программа передач канала %s: %v", key, err)
+			a.log.Printf("guide of channel %s: %v", key, err)
 			return channelGuide{}, errGuideProvider
 		}
 		a.keepShortGuide(key, progs)

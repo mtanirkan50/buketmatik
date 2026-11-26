@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 )
 
@@ -40,13 +41,13 @@ func (a *App) stageUpload(id string, r io.Reader) (string, error) {
 	switch {
 	case err != nil:
 		os.Remove(tmp)
-		return "", fmt.Errorf("не удалось сохранить файл: %w", err)
+		return "", fmt.Errorf(i18n.T("Could not save the file: %w"), err)
 	case n == 0:
 		os.Remove(tmp)
-		return "", errors.New("файл пустой")
+		return "", i18n.Error("The file is empty")
 	case n > MaxUpload:
 		os.Remove(tmp)
-		return "", fmt.Errorf("файл больше %d МБ", MaxUpload>>20)
+		return "", errors.New(i18n.T("The file is larger than %d MB", MaxUpload>>20))
 	}
 
 	rc, err := fetch.Open(context.Background(), fetch.Options{}, "file://"+tmp)
@@ -110,7 +111,7 @@ func (a *App) ReplaceUpload(id string, r io.Reader) (*Source, error) {
 		return nil, ErrNotFound
 	}
 	if typ != "file" {
-		return nil, errors.New("этот плейлист подключён по ссылке, а не файлом")
+		return nil, i18n.Error("This playlist is connected by a link, not by a file")
 	}
 
 	tmp, err := a.stageUpload(id, r)

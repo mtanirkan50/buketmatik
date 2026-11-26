@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -18,11 +17,12 @@ import (
 	"time"
 
 	"dreaminator/internal/enigma"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 	"dreaminator/internal/stalker"
 )
 
-var ErrNotFound = errors.New("не найдено")
+var ErrNotFound = i18n.Error("Not found")
 
 type Config struct {
 	DataDir      string
@@ -104,6 +104,14 @@ type Source struct {
 	UpdatedAt      *time.Time `json:"updatedAt,omitempty"`
 	Error          string     `json:"error,omitempty"`
 	Refreshing     bool       `json:"refreshing"`
+
+	// Set for sources declared in config.xml (see provision.go): the
+	// <supplier> name it came from and how its bouquets are made.
+	Provisioned  string   `json:"provisioned,omitempty"`
+	AutoBouquets bool     `json:"autoBouquets,omitempty"`
+	IncludeGroup []string `json:"includeGroups,omitempty"`
+	ExcludeGroup []string `json:"excludeGroups,omitempty"`
+	BouquetName  string   `json:"bouquetName,omitempty"` // prefix for the automatic bouquets
 }
 
 // epgURLs lists the guides to try, best first: the ones typed by the user
@@ -130,6 +138,11 @@ type Bouquet struct {
 	ID       string       `json:"id"`
 	Name     string       `json:"name"`
 	Channels []ChannelRef `json:"channels"`
+
+	// Automatic bouquets mirror one provider group of a config.xml source
+	// and are rebuilt with every refresh.
+	AutoSource string `json:"autoSource,omitempty"`
+	AutoGroup  string `json:"autoGroup,omitempty"`
 }
 
 type EPGStatus struct {
@@ -155,6 +168,11 @@ type State struct {
 	// TMDB holds the user's API key. State is never served as-is: the API
 	// shows TMDBStatus, and PUT /api/settings replaces Settings only.
 	TMDB TMDBConfig `json:"tmdb"`
+
+	// ProvisionHash is the config.xml content last applied: the file is
+	// applied again only when it changes, so edits made on the tablet stay.
+	ProvisionHash  string `json:"provisionHash,omitempty"`
+	ProvisionError string `json:"provisionError,omitempty"`
 }
 
 type App struct {
@@ -182,6 +200,7 @@ type App struct {
 	tmdbs           tmdbService              // optional TMDB decoration, see tmdb.go
 	guide           guideIndex               // programmes for the TV catalog, see guide.go
 	clock           func() time.Time         // tests move time; nil is time.Now
+	writtenType     int                      // service type of the bouquets last written, see player.go
 }
 
 func New(cfg Config, defaults Settings, logger *log.Logger) (*App, error) {
@@ -213,8 +232,9 @@ func New(cfg Config, defaults Settings, logger *log.Logger) (*App, error) {
 		return nil, err
 	}
 	if len(a.st.Bouquets) == 0 {
-		a.st.Bouquets = []*Bouquet{{ID: newID(), Name: "Избранное"}}
+		a.st.Bouquets = []*Bouquet{{ID: newID(), Name: FavoritesList()}}
 	}
+	a.localizeFavoritesLocked()
 	return a, a.save()
 }
 
@@ -223,7 +243,7 @@ func New(cfg Config, defaults Settings, logger *log.Logger) (*App, error) {
 // overwritten; if no copy is readable the service starts empty, so the WebUI
 // stays reachable instead of the service exiting at every boot.
 func (a *App) loadState() error {
-	return loadRecovering(a, a.statePath(), "состояние", &a.st)
+	return loadRecovering(a, a.statePath(), "state", &a.st)
 }
 
 // loadRecovering reads a JSON file written by enigma.WriteFileAtomicBackup
@@ -242,11 +262,11 @@ func loadRecovering[T any](a *App, path, what string, v *T) error {
 		if err := json.Unmarshal(data, &next); err != nil {
 			broken := asideName(p)
 			os.Rename(p, broken)
-			a.log.Printf("%s: файл %s повреждён (%v) и сохранён как %s", what, filepath.Base(p), err, filepath.Base(broken))
+			a.log.Printf("%s: file %s is damaged (%v) and was kept as %s", what, filepath.Base(p), err, filepath.Base(broken))
 			continue
 		}
 		if p != path {
-			a.log.Printf("%s: взята предыдущая версия %s", what, filepath.Base(p))
+			a.log.Printf("%s: using the previous version %s", what, filepath.Base(p))
 		}
 		*v = next
 		return nil
@@ -279,7 +299,7 @@ func (a *App) save() error {
 		return err
 	}
 	if err := enigma.WriteFileAtomicBackup(a.statePath(), data); err != nil {
-		a.log.Printf("не удалось сохранить состояние: %v", err)
+		a.log.Printf("could not save the state: %v", err)
 		return err
 	}
 	return nil
@@ -292,7 +312,7 @@ func (a *App) loadChannels(sourceID string) {
 	}
 	var chans []playlist.Channel
 	if err := json.Unmarshal(data, &chans); err != nil {
-		a.log.Printf("кэш каналов %s повреждён: %v", sourceID, err)
+		a.log.Printf("channel cache %s is damaged: %v", sourceID, err)
 		return
 	}
 	a.setChannels(sourceID, chans)
@@ -360,6 +380,10 @@ type BouquetView struct {
 	ID       string    `json:"id"`
 	Name     string    `json:"name"`
 	Channels []RefView `json:"channels"`
+	// Set for the bouquets config.xml keeps in step with a provider group:
+	// the interface marks them, edits are replaced at the next refresh.
+	AutoSource string `json:"autoSource,omitempty"`
+	AutoGroup  string `json:"autoGroup,omitempty"`
 }
 
 type StateView struct {
@@ -374,6 +398,11 @@ type StateView struct {
 	EPGImportInstalled bool          `json:"epgImportInstalled"`
 	Picons             PiconStatus   `json:"picons"`
 	TabletURL          string        `json:"tabletUrl,omitempty"`
+	// ServiceAppInstalled tells the settings page whether players 5001/5002
+	// can work; without it the bouquets use 4097 (see player.go).
+	ServiceAppInstalled bool `json:"serviceAppInstalled"`
+	// ConfigManaged: config.xml sets this receiver up (see provision.go).
+	ConfigManaged bool `json:"configManaged"`
 }
 
 func (a *App) View() StateView {
@@ -381,25 +410,31 @@ func (a *App) View() StateView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	v := StateView{
-		Version:            a.cfg.Version,
-		Sources:            make([]*Source, len(a.st.Sources)),
-		Settings:           a.st.Settings,
-		Dirty:              a.st.Dirty,
-		LastApply:          a.st.LastApply,
-		LastApplyError:     a.st.LastApplyError,
-		EPG:                a.st.EPG,
-		EPGImportInstalled: a.epgImportInstalled(),
-		Picons:             a.st.Picons,
+		Version:             a.cfg.Version,
+		Sources:             make([]*Source, len(a.st.Sources)),
+		Settings:            a.st.Settings,
+		Dirty:               a.st.Dirty,
+		LastApply:           a.st.LastApply,
+		LastApplyError:      a.st.LastApplyError,
+		EPG:                 a.st.EPG,
+		EPGImportInstalled:  a.epgImportInstalled(),
+		Picons:              a.st.Picons,
+		ServiceAppInstalled: a.serviceAppInstalled(),
+		ConfigManaged:       a.st.ProvisionHash != "",
 	}
 	if len(urls) > 0 {
 		v.TabletURL = urls[0]
 	}
 	for i, s := range a.st.Sources {
 		cp := *s
+		// The portal session token stays on the receiver: the interface
+		// never needs it, and it lets anyone act as this box on the portal.
+		cp.Stalker = nil
 		v.Sources[i] = &cp
 	}
 	for _, b := range a.st.Bouquets {
-		bv := BouquetView{ID: b.ID, Name: b.Name, Channels: make([]RefView, 0, len(b.Channels))}
+		bv := BouquetView{ID: b.ID, Name: b.Name, Channels: make([]RefView, 0, len(b.Channels)),
+			AutoSource: b.AutoSource, AutoGroup: b.AutoGroup}
 		for _, r := range b.Channels {
 			rv := RefView{Source: r.Source, ID: r.ID, Name: r.Name}
 			if ch := a.channel(r.Source, r.ID); ch != nil {

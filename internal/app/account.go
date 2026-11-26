@@ -2,10 +2,10 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 	"dreaminator/internal/probe"
 	"dreaminator/internal/stalker"
@@ -25,10 +25,6 @@ type Account struct {
 	MaxConnections int        `json:"maxConnections,omitempty"`
 	Note           string     `json:"note,omitempty"`
 	Error          string     `json:"error,omitempty"`
-}
-
-func ruDate(t time.Time) string {
-	return fmt.Sprintf("%d %s %d", t.Day(), ruMonths[t.Month()-1], t.Year())
 }
 
 // fetchAccount asks the provider about the subscription. Only Xtream and
@@ -81,7 +77,7 @@ func (a *App) storeAccount(id string, acc *Account) {
 	}
 }
 
-// CheckSource is the "Проверить" button: the subscription for Xtream and
+// CheckSource is the "Check" button: the subscription for Xtream and
 // Stalker, a fresh download for M3U links (there is nothing else to ask).
 func (a *App) CheckSource(ctx context.Context, id string) (*Account, error) {
 	a.mu.Lock()
@@ -106,11 +102,12 @@ func (a *App) CheckSource(ctx context.Context, id string) (*Account, error) {
 	} else {
 		a.mu.Lock()
 		if src := a.source(id); src != nil {
-			what := "Ссылка открывается"
+			n := src.ChannelCount
 			if snapshot.Type == "file" {
-				what = "Файл на ресивере читается"
+				acc.Note = i18n.N(n, "The file on the receiver can be read, %d channel", "The file on the receiver can be read, %d channels", n)
+			} else {
+				acc.Note = i18n.N(n, "The link opens, %d channel", "The link opens, %d channels", n)
 			}
-			acc.Note = fmt.Sprintf("%s, %d каналов", what, src.ChannelCount)
 		}
 		a.mu.Unlock()
 	}
@@ -128,19 +125,21 @@ func accountWarnings(src *Source, now time.Time) (warnings []string, expiry stri
 	if acc.Active != nil && !*acc.Active {
 		status := acc.Status
 		if status == "" {
-			status = "неактивна"
+			status = i18n.T("inactive")
 		}
-		warnings = append(warnings, fmt.Sprintf("Подписка «%s»: %s", src.Name, status))
+		warnings = append(warnings, i18n.T("Subscription “%[1]s”: %[2]s", src.Name, status))
 	}
 	if acc.Expires != nil {
 		days := int(acc.Expires.Sub(now).Hours() / 24)
+		date := fullDate(*acc.Expires)
 		switch {
 		case acc.Expires.Before(now):
-			warnings = append(warnings, fmt.Sprintf("Подписка «%s» закончилась %s", src.Name, ruDate(*acc.Expires)))
+			warnings = append(warnings, i18n.T("Subscription “%[1]s” ended on %[2]s", src.Name, date))
 		case days <= 7:
-			warnings = append(warnings, fmt.Sprintf("Подписка «%s» заканчивается через %d дн. (%s)", src.Name, days, ruDate(*acc.Expires)))
+			warnings = append(warnings, i18n.N(days, "Subscription “%[1]s” ends in %[2]d day (%[3]s)", "Subscription “%[1]s” ends in %[2]d days (%[3]s)",
+				src.Name, days, date))
 		}
-		expiry = "до " + ruDate(*acc.Expires)
+		expiry = i18n.T("until %s", date)
 	}
 	return warnings, expiry
 }
@@ -167,13 +166,13 @@ func (a *App) ProbeChannel(ctx context.Context, sourceID, channelID string) (pro
 		ua = stalker.UserAgent
 		u, err := a.ResolveStalker(ctx, sourceID, channelID)
 		if err != nil {
-			return probe.Result{Error: "портал не выдал ссылку: " + err.Error()}, nil
+			return probe.Result{Error: i18n.T("The portal gave no link: %v", err)}, nil
 		}
 		target = u
 	}
 	r := probe.Probe(ctx, target, probe.Options{Client: a.probeClient(s), UserAgent: ua})
 	if s.ServiceType == 4097 && strings.Contains(r.Format, "fMP4") {
-		r.Warnings = append(r.Warnings, "Сейчас выбран стандартный проигрыватель GStreamer (4097).")
+		r.Warnings = append(r.Warnings, i18n.T("The standard GStreamer player (4097) is selected now."))
 	}
 	return r, nil
 }

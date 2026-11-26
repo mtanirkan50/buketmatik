@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 // WebIf is a tiny OpenWebif client. On the receiver itself it talks to
@@ -23,7 +25,7 @@ func (w WebIf) Enabled() bool { return strings.TrimSpace(w.BaseURL) != "" }
 
 func (w WebIf) get(ctx context.Context, path string, q url.Values, timeout time.Duration, out any) error {
 	if !w.Enabled() {
-		return errors.New("адрес OpenWebif не задан в настройках")
+		return i18n.Error("The OpenWebif address is not set in the settings")
 	}
 	u := strings.TrimRight(w.BaseURL, "/") + path
 	if len(q) > 0 {
@@ -40,14 +42,14 @@ func (w WebIf) get(ctx context.Context, path string, q url.Values, timeout time.
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("нет связи с ресивером: %w", err)
+		return fmt.Errorf(i18n.T("No connection to the receiver: %w"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return errors.New("OpenWebif требует логин и пароль — укажите их в настройках")
+		return i18n.Error("OpenWebif requires a username and password — enter them in the settings")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("OpenWebif ответил: %s", resp.Status)
+		return errors.New(i18n.T("OpenWebif answered: %s", resp.Status))
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -62,7 +64,7 @@ func (r result) err(what string) error {
 		return nil
 	}
 	if r.Message == "" {
-		r.Message = "неизвестная ошибка"
+		r.Message = i18n.T("unknown error")
 	}
 	return fmt.Errorf("%s: %s", what, r.Message)
 }
@@ -73,7 +75,7 @@ func (w WebIf) ReloadBouquets(ctx context.Context) error {
 	if err := w.get(ctx, "/api/servicelistreload", url.Values{"mode": {"2"}}, 30*time.Second, &r); err != nil {
 		return err
 	}
-	return r.err("ресивер не перечитал списки")
+	return r.err(i18n.T("The receiver did not reload the lists"))
 }
 
 type NamedService struct {
@@ -118,5 +120,5 @@ func (w WebIf) Zap(ctx context.Context, ref string) error {
 	if err := w.get(ctx, "/api/zap", url.Values{"sRef": {ref}}, 15*time.Second, &r); err != nil {
 		return err
 	}
-	return r.err("не удалось включить канал")
+	return r.err(i18n.T("Could not switch to the channel"))
 }

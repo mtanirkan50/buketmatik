@@ -19,6 +19,7 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_library, ui_theme as T, ui_trace
+    from .i18n import N_, _
     from .ui_images import ImageLoader
     from .ui_models import ListModel, PagedList
     from .ui_widgets import RATING_LABEL, add_cell_components, clipped, color, duration, font, move, poster_cell_skin, visible
@@ -28,6 +29,7 @@ except (ImportError, ValueError):
     import ui_library
     import ui_theme as T
     import ui_trace
+    from i18n import N_, _
     from ui_images import ImageLoader
     from ui_models import ListModel, PagedList
     from ui_widgets import RATING_LABEL, add_cell_components, clipped, color, duration, font, move, poster_cell_skin, visible
@@ -41,7 +43,8 @@ SEASON_CHIPS = 7
 SEASON_Y = 610
 BACKDROP_DELAY_MS = 350
 ACTIONS = ("play", "about", "favorite")
-ACTION_LABELS = {"play": "Смотреть", "about": "Описание", "favorite": "В избранное"}
+# English; translated where shown, short enough for the 200 px buttons.
+ACTION_LABELS = {"play": N_("Watch"), "about": N_("Overview"), "favorite": N_("Favorite")}
 ACTION_ICONS = {"play": "play", "about": "text", "favorite": "star"}
 
 
@@ -263,7 +266,7 @@ class DetailScreen(Screen):
             visible(self["ab_%d" % i], not self.series)
             visible(self["a_%d" % i], not self.series)
             visible(self["ai_%d" % i], not self.series)
-        self["seasons_label"].setText("Сезоны" if self.series else "")
+        self["seasons_label"].setText(_("Seasons") if self.series else "")
         self.render_cast([])
         self.show_still(None, None)
         self.render_seasons()
@@ -272,7 +275,7 @@ class DetailScreen(Screen):
         self.render_hint()
         self.api(self.path("details", key=self.item["key"]), self.details_loaded, self.details_failed)
         if self.series:
-            self["status"].setText("Загружаю сезоны…")
+            self["status"].setText(_("Loading seasons…"))
             self.load_seasons(1)
 
     def details_loaded(self, details):
@@ -322,7 +325,7 @@ class DetailScreen(Screen):
         facts = []
         minutes = tm.get("runtime") or d.get("duration") or item.get("duration")
         if duration(minutes):
-            facts.append(duration(minutes) if not self.series else "серия ≈ " + duration(minutes))
+            facts.append(duration(minutes) if not self.series else _("Episode ≈ {duration}", duration=duration(minutes)))
         if d.get("age"):
             facts.append(t(d["age"]))
         genres = ", ".join(t(g) for g in tm.get("genres") or []) or t(d.get("genres") or "")
@@ -350,27 +353,29 @@ class DetailScreen(Screen):
         credits = []
         directors = ", ".join(t(x) for x in tm.get("directors") or [])
         if directors:
-            credits.append(("Создатели: " if tm.get("type") == "tv" else "Режиссёр: ") + directors)
+            if tm.get("type") == "tv":
+                credits.append(_("Created by: {names}", names=directors))
+            else:
+                credits.append(_("Director: {names}", names=directors))
         elif d.get("director"):
-            credits.append("Режиссёр: " + t(d["director"]))
+            credits.append(_("Director: {names}", names=t(d["director"])))
         cast = tm.get("cast") or []
         if d.get("actors") and (self.series or not cast):
             # The portal's own cast list when TMDB has no portraits to show.
-            credits.append("В ролях: " + t(d["actors"]))
+            credits.append(_("Cast: {names}", names=t(d["actors"])))
         self["credits"].setText(clipped(" · ".join(credits), 100))
         self.render_cast([] if self.series else cast)
         origin = []
         if tm:
-            origin.append("Описание и рейтинг TMDB" if tm.get("overview") else "Данные TMDB")
-        if any(src != "TMDB" for src, _ in ratings):
-            origin.append("рейтинги IMDb и КП — по данным портала")
-        origin.append("видео — портал %s" % t(self.source.get("name", "")))
-        footer = ui_api.unicode_text(" · ".join(origin))
-        self["footer"].setText(clipped(footer[:1].upper() + footer[1:], 130))
+            origin.append(_("Overview and rating by TMDB") if tm.get("overview") else _("TMDB data"))
+        if any(rating[0] != "TMDB" for rating in ratings):
+            origin.append(_("IMDb and Kinopoisk ratings from the portal"))
+        origin.append(_("Video from portal {name}", name=t(self.source.get("name", ""))))
+        self["footer"].setText(clipped(" · ".join(origin), 130))
 
     def render_cast(self, cast):
         """Up to eight TMDB portraits under the description (films)."""
-        self["cast_label"].setText("В ролях" if cast else "")
+        self["cast_label"].setText(_("Cast") if cast else "")
         sid = self.source["id"]
         requests = []
         w, h = self.s.px(CAST["w"]), self.s.px(CAST["h"])
@@ -497,7 +502,7 @@ class DetailScreen(Screen):
                 self.load_seasons(page + 1)
                 return
             if not self.seasons:
-                self["status"].setText("Портал не отдал сезоны этого сериала")
+                self["status"].setText(_("The portal sent no seasons for this series"))
                 return
             self["status"].setText("")
             self.render_seasons()
@@ -514,9 +519,9 @@ class DetailScreen(Screen):
     def season_label(self, season, index):
         number = season.get("number")
         if number:
-            return "Сезон %s" % ui_api.text(number)
+            return _("Season {number}", number=ui_api.text(number))
         name = ui_api.text(season.get("name") or "")
-        return name or "Сезон %d" % (index + 1)
+        return name or _("Season {number}", number=index + 1)
 
     def render_seasons(self):
         if not self.series:
@@ -551,7 +556,7 @@ class DetailScreen(Screen):
         self.episode_model = ListModel(EPISODES["rows"])
         self.episode_names = {}
         self.render_episodes()
-        self["status"].setText("Загружаю серии…")
+        self["status"].setText(_("Loading episodes…"))
         self.load_episodes(1)
 
     def load_episodes(self, page):
@@ -563,7 +568,7 @@ class DetailScreen(Screen):
             if generation != self.episode_generation:
                 return
             self.episodes.store(page, result)
-            self["status"].setText("" if self.episodes.count() else "В этом сезоне нет серий")
+            self["status"].setText("" if self.episodes.count() else _("This season has no episodes"))
             self.render_episodes()
             if page == 1:
                 self.load_episode_names(season, generation)
@@ -619,16 +624,16 @@ class DetailScreen(Screen):
     # ------------------------------------------------------------ focus
 
     def render_hint(self):
-        held = "убрать из избранного" if self.item.get("fav") else "в избранное"
-        self["hint"].setText("OK долго — %s · Back — назад" % held)
+        held = _("Hold OK — remove from favorites") if self.item.get("fav") else _("Hold OK — add to favorites")
+        self["hint"].setText(held + " · " + _("Back — go back"))
 
     def render_actions(self):
         for i, action in enumerate(ACTIONS):
             focused = self.zone == "actions" and i == self.action_focus and not self.series
             visible(self["abf_%d" % i], focused)
-            label = ACTION_LABELS[action]
+            label = _(ACTION_LABELS[action])
             if action == "favorite" and self.item.get("fav"):
-                label = "В избранном"
+                label = _("In favorites")
             self["a_%d" % i].setText(label)
             color(self, "a_%d" % i, T.ON_ACCENT if focused else T.TEXT)
             pixmap = self.icon(ACTION_ICONS[action], "dark" if focused else "light")
@@ -753,7 +758,7 @@ class DetailScreen(Screen):
         if self.playing:
             return  # a second OK must not mint a second link
         self.playing = True
-        self["status"].setText("Подготавливаю видео…")
+        self["status"].setText(_("Preparing the video…"))
         self.api(self.path("play"), self.open_player, self.play_failed, body=ui_library.entry(item), convert=True,
                  stale=self.play_dropped)
 
@@ -762,7 +767,7 @@ class DetailScreen(Screen):
 
     def play_failed(self, problem):
         self.playing = False
-        self["status"].setText(problem.message + " · OK — ещё раз")
+        self["status"].setText(problem.message + " · " + _("OK — try again"))
 
     def open_player(self, result):
         self["status"].setText("")
@@ -776,7 +781,7 @@ class DetailScreen(Screen):
             self.session.openWithCallback(self.player_closed, CatalogPlayer, ref)
         except Exception:
             self.playing = False
-            self["status"].setText("Не удалось открыть проигрыватель · OK — ещё раз")
+            self["status"].setText(_("Could not open the player") + " · " + _("OK — try again"))
 
     def player_closed(self, *args):
         # Back on the card with the same focus; the next OK mints a new link.
@@ -784,4 +789,4 @@ class DetailScreen(Screen):
         if not self.closed:
             self.set_zone(self.zone)
             if args and args[0] == "failed":
-                self["status"].setText("Видео не запустилось: портал не отдал поток · OK — ещё раз")
+                self["status"].setText(_("The video did not start: the portal sent no stream") + " · " + _("OK — try again"))

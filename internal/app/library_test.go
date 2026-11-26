@@ -113,7 +113,7 @@ func TestFavoriteChannelsAreTheFavoritesList(t *testing.T) {
 	defer done()
 	a.st.Dirty = false
 	res, err := a.SetFavorite("m3u", "", "m3u/itv/two", true)
-	if err != nil || !res.Fav || !res.Channel || res.List != "Избранное" || res.Created || res.Unsent {
+	if err != nil || !res.Fav || !res.Channel || res.List != "Favorites" || res.Created || res.Unsent {
 		t.Fatalf("add %+v %v", res, err)
 	}
 	b := a.favoritesBouquetLocked()
@@ -142,11 +142,16 @@ func TestFavoriteChannelsAreTheFavoritesList(t *testing.T) {
 	if len(b.Channels) != 1 || b.Channels[0].ID != "two" {
 		t.Fatalf("after removal %+v", b.Channels)
 	}
-	// Renamed by the viewer: it is no longer "Избранное", a new one is made
+	// Made while the receiver spoke Turkish: still the favorites list.
+	b.Name = "Favoriler"
+	if res, err := a.SetFavorite("m3u", "", "m3u/itv/two", true); err != nil || res.Created || res.List != "Favoriler" {
+		t.Fatalf("Turkish list: %+v %v", res, err)
+	}
+	// Renamed by the viewer: it is no longer "Favorites", a new one is made
 	// (first, where the default list was).
-	b.Name = "Мои каналы"
+	b.Name = "My channels"
 	res, err = a.SetFavorite("m3u", "", "m3u/itv/one", true)
-	if err != nil || !res.Created || a.st.Bouquets[0].Name != "Избранное" || len(a.st.Bouquets[0].Channels) != 1 {
+	if err != nil || !res.Created || a.st.Bouquets[0].Name != "Favorites" || len(a.st.Bouquets[0].Channels) != 1 {
 		t.Fatalf("renamed list: %+v %v %+v", res, err, a.st.Bouquets)
 	}
 	// Deleted by the viewer: made again.
@@ -162,7 +167,7 @@ func TestFavoriteChannelsAreTheFavoritesList(t *testing.T) {
 	// The list is written into the receiver's bouquets like any other.
 	found := false
 	for _, eb := range a.buildBouquets() {
-		if eb.Name == "Избранное" && len(eb.Services) == 1 && eb.Services[0].URL == "http://stream.example/2.ts" {
+		if eb.Name == "Favorites" && len(eb.Services) == 1 && eb.Services[0].URL == "http://stream.example/2.ts" {
 			found = true
 		}
 	}
@@ -269,7 +274,7 @@ func TestRecentsKeepThirtyNewestFirst(t *testing.T) {
 		t.Fatalf("%d recents: first %q, second %q, last %q", len(rows), rows[0].Name, rows[1].Name, rows[len(rows)-1].Name)
 	}
 	home := a.CatalogHome()
-	if home.Recent[0] != (HomeCategory{ID: "itv", Name: "Каналы", Count: recentMax}) || home.Favorites[0].Count != 0 || home.List != "Избранное" {
+	if home.Recent[0] != (HomeCategory{ID: "itv", Name: "Channels", Count: recentMax}) || home.Favorites[0].Count != 0 || home.List != "Favorites" {
 		t.Fatalf("home %+v", home)
 	}
 }

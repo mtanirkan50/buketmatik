@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 )
 
 type Xtream struct {
@@ -80,7 +81,7 @@ func (x Xtream) get(ctx context.Context, o fetch.Options, q url.Values, out any)
 	}
 	defer rc.Close()
 	if err := json.NewDecoder(rc).Decode(out); err != nil {
-		return fmt.Errorf("сервер Xtream ответил непонятно (%v)", err)
+		return errors.New(i18n.T("The Xtream server sent an unexpected answer (%v)", err))
 	}
 	return nil
 }
@@ -132,7 +133,7 @@ func (x Xtream) Account(ctx context.Context, o fetch.Options) (XtreamAccount, er
 		} `json:"user_info"`
 	}
 	if json.Unmarshal(raw, &auth) != nil || auth.UserInfo == nil || auth.UserInfo.Auth != "1" {
-		return XtreamAccount{}, errors.New("сервер не принял логин или пароль")
+		return XtreamAccount{}, i18n.Error("The server did not accept the username or password")
 	}
 	u := auth.UserInfo
 	acc := XtreamAccount{
@@ -157,7 +158,7 @@ func (x Xtream) Fetch(ctx context.Context, o fetch.Options) (Result, error) {
 		return Result{}, err
 	}
 	if !acc.Active {
-		return Result{}, fmt.Errorf("подписка неактивна (статус: %s)", acc.Status)
+		return Result{}, errors.New(i18n.T("The subscription is inactive (status: %s)", acc.Status))
 	}
 
 	var cats []struct {
@@ -210,7 +211,7 @@ func (x Xtream) Fetch(ctx context.Context, o fetch.Options) (Result, error) {
 		})
 	}
 	if len(res.Channels) == 0 {
-		return res, errors.New("у аккаунта нет ни одного телеканала")
+		return res, i18n.Error("The account has no TV channels")
 	}
 	return res, nil
 }
@@ -248,7 +249,7 @@ func (x Xtream) ShortEPG(ctx context.Context, o fetch.Options, streamID string, 
 		return nil, nil
 	}
 	if err := json.Unmarshal(raw, &reply); err != nil {
-		return nil, fmt.Errorf("сервер Xtream ответил непонятно (%v)", err)
+		return nil, errors.New(i18n.T("The Xtream server sent an unexpected answer (%v)", err))
 	}
 	var out []ShortProgramme
 	for _, l := range reply.Listings {

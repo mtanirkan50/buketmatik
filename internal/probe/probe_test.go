@@ -100,7 +100,7 @@ func TestProbeErrors(t *testing.T) {
 	if r := Probe(context.Background(), srv.URL+"/x.mpd", Options{}); r.OK || !strings.Contains(r.Error, "DASH") {
 		t.Fatalf("dash: %+v", r)
 	}
-	if r := Probe(context.Background(), "http://127.0.0.1:1/x.ts", Options{}); r.OK || !strings.Contains(r.Error, "нет связи") {
+	if r := Probe(context.Background(), "http://127.0.0.1:1/x.ts", Options{}); r.OK || !strings.Contains(r.Error, "No connection") {
 		t.Fatalf("refused: %+v", r)
 	}
 }

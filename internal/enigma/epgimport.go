@@ -3,18 +3,19 @@ package enigma
 import (
 	"context"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"dreaminator/internal/i18n"
 )
 
 const EPGSourceName = "Dreaminator"
 
-var ErrNoEPGImport = errors.New("плагин EPGImport не установлен на ресивере")
+var ErrNoEPGImport = i18n.Error("The EPGImport plugin is not installed on the receiver")
 
 func xmlEscape(s string) string {
 	var b strings.Builder
@@ -103,5 +104,5 @@ func EnableEPGImportSource(ctx context.Context, dir string) error {
 		}
 		return nil
 	}
-	return errors.New("python не найден")
+	return i18n.Error("Python was not found")
 }

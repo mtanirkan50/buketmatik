@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 
 	"dreaminator/internal/enigma"
+	"dreaminator/internal/i18n"
 )
 
 func (a *App) receiverStore() enigma.ReceiverStore {
@@ -26,7 +26,7 @@ func (a *App) ReceiverBouquet(ctx context.Context, id string) (enigma.ReceiverBo
 	}
 	needsNames := false
 	for _, c := range b.Channels {
-		if strings.HasPrefix(c.Name, "Канал ") {
+		if c.Unnamed {
 			needsNames = true
 			break
 		}
@@ -44,8 +44,8 @@ func (a *App) ReceiverBouquet(ctx context.Context, id string) (enigma.ReceiverBo
 			names[svc.Reference] = svc.Name
 		}
 		for i, c := range b.Channels {
-			if name := names[c.Reference]; name != "" && strings.HasPrefix(c.Name, "Канал ") {
-				b.Channels[i].Name = name
+			if name := names[c.Reference]; name != "" && c.Unnamed {
+				b.Channels[i].Name, b.Channels[i].Unnamed = name, false
 			}
 		}
 	}
@@ -74,7 +74,7 @@ func (a *App) receiverResult(ctx context.Context, b enigma.ReceiverBouquet, err 
 	}
 	result := ReceiverResult{Bouquet: b}
 	if err := a.reloadReceiver(ctx); err != nil {
-		result.Warning = "Файл сохранён, но ресивер не перечитал списки: " + err.Error()
+		result.Warning = i18n.T("The file was saved, but the receiver did not reload the lists: %v", err)
 	}
 	return result, nil
 }
@@ -118,7 +118,7 @@ func (a *App) DeleteReceiverBouquet(ctx context.Context, id, revision string) (s
 		return "", err
 	}
 	if err := a.reloadReceiver(ctx); err != nil {
-		warning += "Букет удалён, но ресивер не перечитал списки: " + err.Error()
+		warning += i18n.T("The bouquet was deleted, but the receiver did not reload the lists: %v", err)
 	}
 	return warning, nil
 }

@@ -13,6 +13,7 @@ import (
 
 	"dreaminator/internal/enigma"
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/picon"
 )
 
@@ -121,9 +122,9 @@ func (a *App) SyncPicons(ctx context.Context, force bool) error {
 	status.Running, status.UpdatedAt = false, &now
 	if err != nil {
 		status.Error = err.Error()
-		a.log.Printf("пиконы: %v", err)
+		a.log.Printf("picons: %v", err)
 	} else {
-		a.log.Printf("пиконы: %d из %d каналов в %s", status.Done, status.Channels, dir)
+		a.log.Printf("picons: %d of %d channels in %s", status.Done, status.Channels, dir)
 	}
 	a.mu.Lock()
 	a.st.Picons = status
@@ -134,7 +135,7 @@ func (a *App) SyncPicons(ctx context.Context, force bool) error {
 
 func (a *App) syncPicons(ctx context.Context, dir string, jobs []piconJob, force bool, s Settings, status *PiconStatus) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("папка пиконов %s недоступна: %w", dir, err)
+		return fmt.Errorf(i18n.T("The channel logo folder %s is not available: %w"), dir, err)
 	}
 	m := a.loadManifest()
 	if m.Dir != "" && m.Dir != dir {
@@ -199,7 +200,7 @@ func (a *App) syncPicons(ctx context.Context, dir string, jobs []piconJob, force
 	}
 	sort.Strings(status.Failed)
 	if len(status.Failed) > 10 {
-		status.Failed = append(status.Failed[:10], fmt.Sprintf("… и ещё %d", len(status.Failed)-10))
+		status.Failed = append(status.Failed[:10], i18n.T("… and %d more", len(status.Failed)-10))
 	}
 	data, _ := json.MarshalIndent(m, "", "  ")
 	return enigma.WriteFileAtomic(a.manifestPath(), data)

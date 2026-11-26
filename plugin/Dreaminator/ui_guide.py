@@ -26,6 +26,7 @@ from Screens.Screen import Screen
 try:
     from . import ui_api, ui_library, ui_theme as T
     from .catalog_state import playback_url, service_type
+    from .i18n import N_, _
     from .ui_models import MOVED, ListModel
     from .ui_widgets import WidgetState, clipped, color, days_text, font, hhmm, length_text, move, on_air, progress, span_text, visible
 except (ImportError, ValueError):
@@ -33,28 +34,35 @@ except (ImportError, ValueError):
     import ui_library
     import ui_theme as T
     from catalog_state import playback_url, service_type
+    from i18n import N_, _
     from ui_models import MOVED, ListModel
     from ui_widgets import WidgetState, clipped, color, days_text, font, hhmm, length_text, move, on_air, progress, span_text, visible
 
 G = T.GUIDE
 FIRST_DAY, LAST_DAY = -14, 14  # what the service answers (the past: archives)
-# Written out: Python 2 cannot change the case of UTF-8 bytes.
-WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
-WEEKDAYS_CAP = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
-MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
-RELATIVE = {-1: "Вчера", 0: "Сегодня", 1: "Завтра"}
+# Written out (English, translated where shown): the receiver's locale may
+# not exist, and Python 2 cannot change the case of UTF-8 bytes.
+WEEKDAYS = (N_("Monday"), N_("Tuesday"), N_("Wednesday"), N_("Thursday"), N_("Friday"), N_("Saturday"), N_("Sunday"))
+MONTHS = (N_("January"), N_("February"), N_("March"), N_("April"), N_("May"), N_("June"), N_("July"), N_("August"),
+          N_("September"), N_("October"), N_("November"), N_("December"))
+RELATIVE = {-1: N_("Yesterday"), 0: N_("Today"), 1: N_("Tomorrow")}
+
+
+def relative_day(offset):
+    return _(RELATIVE[offset]) if offset in RELATIVE else ""
 
 
 def day_label(offset, date):
-    """'Сегодня, понедельник, 5 октября' or 'Среда, 7 октября'."""
+    """'Today, Monday, 5 October' or 'Wednesday, 7 October'."""
     try:
         y, m, d = [int(x) for x in ui_api.text(date).split("-")]
         weekday = datetime.date(y, m, d).weekday()
     except (ValueError, TypeError, AttributeError):
-        return RELATIVE.get(offset, "")
+        return relative_day(offset)
     if offset in RELATIVE:
-        return "%s, %s, %d %s" % (RELATIVE[offset], WEEKDAYS[weekday], d, MONTHS[m - 1])
-    return "%s, %d %s" % (WEEKDAYS_CAP[weekday], d, MONTHS[m - 1])
+        return _("{relative}, {weekday}, {day} {month}", relative=relative_day(offset), weekday=_(WEEKDAYS[weekday]), day=d,
+                 month=_(MONTHS[m - 1]))
+    return _("{weekday}, {day} {month}", weekday=_(WEEKDAYS[weekday]), day=d, month=_(MONTHS[m - 1]))
 
 
 def day_of(t):
@@ -179,7 +187,7 @@ class GuideScreen(Screen):
         self.programmes = []
         self.model = ListModel(G["rows"])
         self.render()
-        self.show_message("Загрузка…")
+        self.show_message(_("Loading…"))
         path = ui_api.catalog_path(self.source["id"], "epg", key=self.item["key"], id=self.item.get("id"), day=day,
                                    tz=ui_api.tz_minutes())
 
@@ -226,17 +234,17 @@ class GuideScreen(Screen):
         self.render()
         if not self.programmes:
             if not self.days:
-                self.show_message("Нет программы", "Источник не знает, что идёт на этом канале")
+                self.show_message(_("No guide"), _("The source does not know what is on this channel"))
             else:
-                self.show_message("На этот день программы нет", "‹ › или CH± — другие дни")
+                self.show_message(_("No guide for this day"), _("‹ › or CH± — other days"))
 
     def load_failed(self, problem):
         self.state = "error"
         self.render()
         if problem.kind == "expired":
-            self.show_message("Список каналов обновился", "Back — вернуться к списку")
+            self.show_message(_("The channel list has changed"), _("Back — return to the channel list"))
         else:
-            self.show_message("Программа не загрузилась", "Жёлтая — повторить")
+            self.show_message(_("The guide did not load"), _("Yellow — retry"))
 
     def recorded(self, p, t):
         """The service's rule (rec), worked out again for now: a guide left
@@ -275,9 +283,9 @@ class GuideScreen(Screen):
 
     def render(self):
         t = time.time()
-        self["day"].setText(day_label(self.day, self.date) if self.date else RELATIVE.get(self.day, ""))
+        self["day"].setText(day_label(self.day, self.date) if self.date else relative_day(self.day))
         others = [d for d in self.days if d != self.day]
-        self["days_hint"].setText("‹ › или CH± — другие дни" if others else "")
+        self["days_hint"].setText(_("‹ › or CH± — other days") if others else "")
         m = self.model
         count = len(self.programmes)
         slot = m.focus - m.top if count else None
@@ -320,17 +328,19 @@ class GuideScreen(Screen):
                 font(self, self.s, name, 26, semi)
 
     def render_hint(self, p, t):
-        days = "‹ › или CH± — дни"
+        days, back = _("‹ › or CH± — days"), _("Back — go back")
         if p is not None and self.recorded(p, t) and int(p.get("stop") or 0) <= t:
-            text = "OK — смотреть запись · " + days + " · Back — назад"
+            parts = [_("OK — watch the recording"), days, back]
         elif p is not None and self.recorded(p, t) and on_air(p, t):
-            action = "OK — с начала" if self.archive_only else "OK — смотреть канал · Красная — с начала"
-            text = action + " · " + days + " · Back — назад"
+            if self.archive_only:
+                parts = [_("OK — from the start"), days, back]
+            else:
+                parts = [_("OK — watch the channel"), _("Red — from the start"), days, back]
         elif self.archive_only:
-            text = "↑↓ — передачи · " + days + " · Back — назад"
+            parts = [_("↑↓ — programmes"), days, back]
         else:
-            text = "↑↓ — передачи · " + days + " · OK — смотреть канал · Back — назад"
-        self.w.text("hint", text)
+            parts = [_("↑↓ — programmes"), days, _("OK — watch the channel"), back]
+        self.w.text("hint", " · ".join(parts))
 
     def render_details(self, p, t):
         if p is None:
@@ -344,9 +354,9 @@ class GuideScreen(Screen):
         if length:
             when += " · " + length
         if air:
-            when = "Сейчас · " + when
+            when = _("Now") + " · " + when
         elif int(p.get("stop") or 0) <= t and self.archive:
-            when = ("Запись · " if self.recorded(p, t) else "Нет в архиве · ") + when
+            when = (_("Recorded") if self.recorded(p, t) else _("Not in catch-up")) + " · " + when
         self["d_time"].setText(when)
         color(self, "d_time", T.ACCENT if air else T.MUTED)
         self["d_title"].setText(clipped(p.get("title"), 90))
@@ -385,7 +395,7 @@ class GuideScreen(Screen):
                     target = nearest
         # Past the last day the source knows nothing: stay, and say so.
         if self.state == "ready" and (not self.days or not min(self.days) <= target <= max(self.days)):
-            self["days_hint"].setText("Дальше программы нет" if delta > 0 else "Раньше программы нет")
+            self["days_hint"].setText(_("No guide after this day") if delta > 0 else _("No guide before this day"))
             return
         self.load(target)
 
@@ -397,13 +407,14 @@ class GuideScreen(Screen):
     def key_ok(self):
         p, t = self.focused(), time.time()
         if self.archive_only and p is not None and int(p.get("start") or 0) > t:
-            self.show_notice("Эта передача ещё не началась")
+            self.show_notice(_("This programme has not started yet"))
             return
         if p is not None and (self.archive_only or int(p.get("stop") or 0) <= t) and self.archive:
             if self.recorded(p, t):
                 self.play_recording(p)
             else:
-                self.show_notice("Этой передачи нет в архиве", "Провайдер хранит записи %s" % days_text(self.archive))
+                self.show_notice(_("This programme is not in the catch-up"),
+                                 _("The provider keeps recordings for {days}", days=days_text(self.archive)))
             return
         self.close("play")
 
@@ -421,7 +432,7 @@ class GuideScreen(Screen):
         if self.playing:
             return  # a second OK must not mint a second link
         self.playing = True
-        self.show_message("Подготавливаю запись…")
+        self.show_message(_("Preparing the recording…"))
         generation = self.generation
         body = dict(ui_library.entry(self.item), start=int(p.get("start") or 0))
         path = ui_api.catalog_path(self.source["id"], "play")
@@ -436,7 +447,7 @@ class GuideScreen(Screen):
             self.playing = False
             if not self.closed and generation == self.generation:
                 problem = ui_api.problem(failure)
-                self.show_notice(problem.message, "Жёлтая — обновить программу" if problem.kind == "archive" else "")
+                self.show_notice(problem.message, _("Yellow — reload the guide") if problem.kind == "archive" else "")
 
         threads.deferToThread(ui_api.request_json, path, body, 35, True).addCallbacks(done, failed)
 
@@ -453,7 +464,7 @@ class GuideScreen(Screen):
             self.session.openWithCallback(self.player_closed, CatalogPlayer, ref)
         except Exception:
             self.playing = False
-            self.show_notice("Не удалось открыть проигрыватель", "OK — попробовать снова")
+            self.show_notice(_("Could not open the player"), _("OK — try again"))
 
     def player_closed(self, *args):
         self.playing = False
@@ -461,5 +472,5 @@ class GuideScreen(Screen):
             return
         self.render()
         if args and args[0] == "failed":
-            self.show_notice("Запись не отвечает", "Провайдер не отдал запись — попробуйте позже")
+            self.show_notice(_("The recording is not responding"), _("The provider sent no recording — try again later"))
 

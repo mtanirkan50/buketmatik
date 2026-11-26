@@ -21,6 +21,7 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_library, ui_theme as T, ui_trace
+    from .i18n import N_, _
     from .ui_images import ImageLoader
     from .ui_models import EDGE_LEFT, MOVED, ListModel
     from .ui_search import SearchPanel
@@ -31,6 +32,7 @@ except (ImportError, ValueError):
     import ui_library
     import ui_theme as T
     import ui_trace
+    from i18n import N_, _
     from ui_images import ImageLoader
     from ui_models import EDGE_LEFT, MOVED, ListModel
     from ui_search import SearchPanel
@@ -38,21 +40,22 @@ except (ImportError, ValueError):
     from catalog_state import playback_url, service_type
 
 SECTION_TYPE = {"live": "itv", "vod": "vod", "series": "series"}
-SORTS = [("added", "Новые"), ("top", "Популярные"), ("rating", "По рейтингу"), ("name", "По названию")]
+# English text in constants is translated where it is shown (_).
+SORTS = [("added", N_("Newest")), ("top", N_("Popular")), ("rating", N_("By rating")), ("name", N_("By title"))]
 # For the context line; written out because Python 2 cannot lower() UTF-8 bytes.
-SORT_CONTEXT = {"added": "новые", "top": "популярные", "rating": "по рейтингу", "name": "по названию"}
+SORT_CONTEXT = {"added": N_("newest"), "top": N_("popular"), "rating": N_("by rating"), "name": N_("by title")}
 # The chosen order per section lasts for this Enigma2 run (no flash writes).
 SORT_MEMORY = {}
-SECTION_TITLE = {"live": "Live TV", "vod": "Фильмы", "series": "Сериалы", "search": "Поиск", "favorites": "Избранное",
-                 "recent": "Недавние"}
+SECTION_TITLE = {"live": N_("Live TV"), "vod": N_("Movies"), "series": N_("Series"), "search": N_("Search"),
+                 "favorites": N_("Favorites"), "recent": N_("Recents")}
 # Favorites and recents: rows of every source, from the service's library.
 LIBRARY = ui_library.SECTIONS
-RAIL_KEYS = [k for k, _, _ in T.RAIL_ITEMS]
+RAIL_KEYS = [item[0] for item in T.RAIL_ITEMS]
 RAIL_PITCH = T.RAIL_ITEMS[1][2] - T.RAIL_ITEMS[0][2]
 # The source and section the viewer last browsed: reopening the catalog
 # returns there for this Enigma2 run (no flash writes).
 LAST_PLACE = {}
-SOURCE_KIND = {"stalker": "Портал", "m3u": "M3U", "file": "M3U", "xtream": "Xtream"}
+SOURCE_KIND = {"stalker": N_("Portal"), "m3u": "M3U", "file": "M3U", "xtream": "Xtream"}
 # Notes over a filled list: centred under the content, inside the safe area.
 TOAST = ((T.GRID["x"] + 1840) // 2 - 480, 1032 - 112, 960, 112)
 KEYMAP_CONTEXT = "DreaminatorActions"
@@ -107,13 +110,14 @@ def build_skin(width):
     b.append(s.label("title", T.CONTENT_X, 70, 836, 52, 40, T.TEXT, semi=True))
     b.append(s.label("meta", T.CONTENT_X, 122, 836, 32, 24, T.TEXT_2))
     x = 1840
-    for kind, label, width in (("kbd", "Страницы", 106), ("blue", "Поиск", 70), ("yellow", "Обновить", 108), ("green", "Источники", 116),
-                               ("red", "Сортировка", 128)):
+    # Translations are kept short enough for these widths (font 22).
+    for kind, label, width in (("kbd", N_("Pages"), 106), ("blue", N_("Search"), 70), ("yellow", N_("Refresh"), 108),
+                               ("green", N_("Sources"), 116), ("red", N_("Sort"), 128)):
         x -= width
         if kind == "red":
             b.append(s.label("hint_red", x, 104, width + 8, 36, 22, T.TEXT_2))
         else:
-            b.append(s.text(x, 104, width + 8, 36, label, 22, T.TEXT_2))
+            b.append(s.text(x, 104, width + 8, 36, _(label), 22, T.TEXT_2))
         if kind == "kbd":
             x -= 62
             b.append('<eLabel position="%s" size="%s" font="%s" foregroundColor="%s" backgroundColor="%s" borderWidth="2" borderColor="%s" '
@@ -169,7 +173,7 @@ class Shell(Screen):
         self.section = LAST_PLACE.get("section", "vod")
         self.last_section = self.section if self.section in SECTION_TYPE else "vod"
         self.rail_focus = RAIL_KEYS.index(self.section)
-        self.rail_y = [y for _, _, y in T.RAIL_ITEMS]
+        self.rail_y = [item[2] for item in T.RAIL_ITEMS]
         self.rail_shown = [True] * len(T.RAIL_ITEMS)
         self.sources = []
         self.source = None
@@ -191,12 +195,12 @@ class Shell(Screen):
         self["rail_panel"] = Label("")
         self["rail_shadow"] = Pixmap()
         self["rail_brand"] = Label("Dreaminator")
-        self["rail_brand_sub"] = Label("каталог на телевизоре")
+        self["rail_brand_sub"] = Label(_("catalog on your TV"))
         for name in ("rail_active_s", "rail_active_w", "rail_focus_s", "rail_focus_w"):
             self[name] = Pixmap()
         for i, (key, label, y) in enumerate(T.RAIL_ITEMS):
             self["rail_icon_%d" % i] = Pixmap()
-            self["rail_label_%d" % i] = Label(label)
+            self["rail_label_%d" % i] = Label(_(label))
         for name in ("context", "title", "meta", "hint_red", "cat_track", "cat_thumb", "msg", "msg2", "toast", "toast_text",
                      "toast_hint"):
             self[name] = Label("")
@@ -330,9 +334,10 @@ class Shell(Screen):
             timer.stop()
         self.images.close()
 
-        def send(_=None):
+        def send(unused=None):
             # Off the GUI thread and after the screen is gone: nothing waits for it.
-            threads.deferToThread(ui_library.close_catalog, self.channels_changed).addCallbacks(lambda _: None, lambda _: None)
+            threads.deferToThread(ui_library.close_catalog, self.channels_changed).addCallbacks(lambda unused: None,
+                                                                                                 lambda unused: None)
 
         if self.fav_busy and self.fav_pending is not None:
             # A favorite change still on its way is sent first: Enigma2 gets the list with it.
@@ -398,7 +403,7 @@ class Shell(Screen):
         self.grid.clear()
         self.render_rail()
         self.update_subtitle()
-        self.show_message("Загрузка…")
+        self.show_message(_("Loading…"))
         self.api("/api/catalog/sources", self.sources_loaded, self.sources_failed)
 
     def sources_loaded(self, sources):
@@ -412,14 +417,14 @@ class Shell(Screen):
 
     def sources_failed(self, problem):
         self.cats_state = "error"
-        self.show_message(problem.message, "Жёлтая — повторить · Back — назад")
+        self.show_message(problem.message, _("Yellow — retry · Back — go back"))
 
     def use_source(self, source, browse=False):
         """browse: the viewer picked the source, so show its lists even when
         Favorites or Recents were on screen."""
         self.source = source
         LAST_PLACE["source"] = source.get("id")
-        self["rail_label_%d" % RAIL_KEYS.index("portal")].setText(ui_api.text(source.get("name") or "Портал"))
+        self["rail_label_%d" % RAIL_KEYS.index("portal")].setText(ui_api.text(source.get("name") or _("Portal")))
         self.layout_rail()
         self.search.source_changed()
         section = self.section
@@ -488,7 +493,7 @@ class Shell(Screen):
         self.cats_state = "loading"
         self.content().reset(self.source_id())
         self.render_cats()
-        self.show_message("Загрузка…")
+        self.show_message(_("Loading…"))
         self.update_subtitle()
         if section in LIBRARY:
             # Both views start empty: films may come first, and a previous
@@ -500,7 +505,8 @@ class Shell(Screen):
         self.api(path, self.categories_loaded, self.categories_failed)
 
     def home_loaded(self, home):
-        """Favorites or Recents: categories are "Каналы" and "Фильмы и сериалы"."""
+        """Favorites or Recents: the service names the categories (channels,
+        movies and series)."""
         cats = ui_library.categories(home, self.section)
         if cats:
             self.categories_loaded(cats)
@@ -508,7 +514,7 @@ class Shell(Screen):
         self.cats_state = "ready"
         self.zone = "cats" if self.zone != "rail" else "rail"
         self.render_cats()
-        self.show_message(*ui_library.EMPTY[self.section])
+        self.show_message(*[_(text) for text in ui_library.EMPTY[self.section]])
 
     def categories_loaded(self, cats):
         self.categories = cats or []
@@ -519,21 +525,21 @@ class Shell(Screen):
             self.zone = "cats" if self.zone != "rail" else "rail"
             self.render_cats()
             if self.section == "series":
-                self.show_message("На портале нет отдельного раздела сериалов",
-                                  "Сериалы этого портала — в «Фильмах», с пометкой «Сериал»")
+                self.show_message(_("The portal has no separate series section"),
+                                  _("This portal's series are under “Movies”, marked “TV series”"))
             elif self.section == "live" and not self.has("vod"):
-                self.show_message("В плейлисте нет каналов", "Жёлтая — загрузить плейлист заново")
+                self.show_message(_("The playlist has no channels"), _("Yellow — load the playlist again"))
             elif self.section == "live":
-                self.show_message("На портале нет телеканалов", "Каталог фильмов и сериалов доступен в других разделах")
+                self.show_message(_("The portal has no TV channels"), _("Movies and series are in the other sections"))
             else:
-                self.show_message("Портал не отдал категории", "Жёлтая — повторить")
+                self.show_message(_("The portal sent no categories"), _("Yellow — retry"))
             return
         self.load_category(0)
 
     def categories_failed(self, problem):
         self.cats_state = "error"
         self.render_cats()
-        self.show_message(problem.message, "Жёлтая — повторить")
+        self.show_message(problem.message, _("Yellow — retry"))
 
     def sort(self):
         return SORT_MEMORY.get(self.section, "added") if self.section in ("vod", "series") else ""
@@ -552,7 +558,7 @@ class Shell(Screen):
             before.clear()  # Favorites: channels are a list, films a grid
         self.content().reset(self.source_id(), self.positions.get(self.category_key()))
         self.render_cats()
-        self.show_message("Загрузка…")
+        self.show_message(_("Loading…"))
         self.update_subtitle()
         self.ensure_pages()
 
@@ -587,8 +593,8 @@ class Shell(Screen):
         def fail(problem):
             view.listing.fail(n, problem)
             if not view.count():
-                hint = "Жёлтая — повторить"
-                text = "Нет связи с порталом" if problem.kind == "network" else problem.message
+                hint = _("Yellow — retry")
+                text = _("No connection to the portal") if problem.kind == "network" else problem.message
                 self.show_message(text, hint)
 
         self.api(path, ok, fail)
@@ -597,7 +603,7 @@ class Shell(Screen):
         view.listing.store(n, result)
         count = view.count()
         if not count:
-            self.show_message("В этой категории пока пусто")
+            self.show_message(_("This category is empty for now"))
             view.render(True, False)
             return
         self.hide_message()
@@ -665,7 +671,7 @@ class Shell(Screen):
             else:
                 self[name].setText("")
         if self.cats_state == "loading" and not count:
-            self["cat_0"].setText("Загрузка…")
+            self["cat_0"].setText(_("Loading…"))
             color(self, "cat_0", T.MUTED)
         if count and self.zone == "cats" and m.top <= m.focus < m.top + c["rows"]:
             move(self, self.s, "cat_focus", c["x"], c["y"] + (m.focus - m.top) * c["row"])
@@ -694,13 +700,13 @@ class Shell(Screen):
         if self.source and not self.library():
             parts.append(ui_api.text(self.source.get("name", "")))
         if self.section == "search":
-            parts.append("Поиск в разделе «%s»" % SECTION_TITLE[self.search.scope])
+            parts.append(_("Search in “{section}”", section=_(SECTION_TITLE[self.search.scope])))
         else:
-            parts.append(SECTION_TITLE[self.section])
+            parts.append(_(SECTION_TITLE[self.section]))
             if self.categories:
                 parts.append(ui_api.text(T.clip(ui_api.unicode_text(self.categories[self.cat_active].get("name", "")), 24)))
             if self.sort():
-                parts.append(SORT_CONTEXT[self.sort()])
+                parts.append(_(SORT_CONTEXT[self.sort()]))
             view = self.content()
             count = view.count()
             if count:
@@ -708,10 +714,10 @@ class Shell(Screen):
                 first = m.first_visible() + 1
                 last = min(count, m.first_visible() + m.cols * m.rows)
                 total = number(count) if view.listing.complete() else number(count) + "+"
-                parts.append("%s–%s из %s" % (number(first), number(last), total))
+                parts.append(_("{first}–{last} of {total}", first=number(first), last=number(last), total=total))
         self["context"].setText(" · ".join(parts))
         sortable = self.section in ("vod", "series")
-        self["hint_red"].setText("Сортировка" if sortable else "")
+        self["hint_red"].setText(_("Sort") if sortable else "")
         visible(self["hint_red_dot"], sortable)
         self.update_focus_info()
 
@@ -722,7 +728,7 @@ class Shell(Screen):
             self["title"].setText(ui_api.text(T.clip(ui_api.unicode_text(item.get("name") or ""), 40)))
             self["meta"].setText(focus_meta(item))
         else:
-            self["title"].setText(SECTION_TITLE[self.section])
+            self["title"].setText(_(SECTION_TITLE[self.section]))
             self["meta"].setText("")
         if self.live_list() and self.live.item():
             self.guide_timer.start(GUIDE_DELAY_MS, True)
@@ -985,7 +991,7 @@ class Shell(Screen):
 
     def toggle_favorite(self):
         """Long OK on a channel, film or series: into the favorites or out.
-        Channels go to the channel list "Избранное", the rest to the library.
+        Channels go to the favorites channel list, the rest to the library.
         False when the focus is on nothing that can be a favorite."""
         if self.zone != "content":
             return False
@@ -1010,7 +1016,7 @@ class Shell(Screen):
         def fail(failure):
             self.fav_busy = False
             if not self.closed:
-                self.show_toast(ui_api.problem(failure).message, "Не удалось изменить избранное")
+                self.show_toast(ui_api.problem(failure).message, _("Could not change the favorites"))
 
         # Not tied to the list on screen: the change counts even if the viewer moved on.
         self.fav_pending = threads.deferToThread(ui_api.request_json, path, body, 35, True, method)
@@ -1065,8 +1071,8 @@ class Shell(Screen):
         """Order of films and series: new arrivals, popular, rating, name."""
         if self.section not in ("vod", "series") or not self.source:
             return
-        options = [{"id": key, "name": label} for key, label in SORTS]
-        self.menu.open("Сортировка", "Порядок фильмов и сериалов в категориях", options, self.sort(), self.sort_chosen)
+        options = [{"id": key, "name": _(label)} for key, label in SORTS]
+        self.menu.open(_("Sort"), _("Order of movies and series in the categories"), options, self.sort(), self.sort_chosen)
 
     def sort_chosen(self, option=None):
         if not option or option.get("id") == self.sort() or self.closed:
@@ -1097,11 +1103,12 @@ class Shell(Screen):
 
     def key_green(self):
         if len(self.sources) < 2:
-            self.show_toast("Подключён один источник" if self.sources else "Источники не найдены",
-                            "Порталы и плейлисты добавляются в веб-интерфейсе")
+            self.show_toast(_("Only one source is connected") if self.sources else _("No sources found"),
+                            _("Portals and playlists are added in the web interface"))
             return
-        options = [dict(src, detail=SOURCE_KIND.get(src.get("type"), "")) for src in self.sources]
-        self.menu.open("Источники", "Порталы и плейлисты из веб-интерфейса", options, self.source_id(), self.portal_chosen)
+        options = [dict(src, detail=_(SOURCE_KIND[src.get("type")]) if src.get("type") in SOURCE_KIND else "")
+                   for src in self.sources]
+        self.menu.open(_("Sources"), _("Portals and playlists from the web interface"), options, self.source_id(), self.portal_chosen)
 
     def portal_chosen(self, source=None):
         if source and source.get("id") != self.source_id():
@@ -1162,9 +1169,9 @@ class Shell(Screen):
         except (ImportError, ValueError):
             from ui_detail import DetailScreen
         section = self.search.scope if self.section == "search" else self.section
-        crumbs = [SECTION_TITLE.get(section, "")]
+        crumbs = [_(SECTION_TITLE[section]) if section in SECTION_TITLE else ""]
         if self.section == "search":
-            crumbs.append("Поиск")
+            crumbs.append(_("Search"))
         elif self.categories:
             crumbs.append(ui_api.text(self.categories[self.cat_active].get("name", "")))
         source = dict(self.source_of(item), section=item.get("type") or SECTION_TYPE.get(section, "vod"))
@@ -1176,12 +1183,12 @@ class Shell(Screen):
             from .ui_guide import GuideScreen
         except (ImportError, ValueError):
             from ui_guide import GuideScreen
-        crumbs = [SECTION_TITLE[self.section if self.library() else "live"]]
+        crumbs = [_(SECTION_TITLE[self.section if self.library() else "live"])]
         if self.section == "search":
-            crumbs.append("Поиск")
+            crumbs.append(_("Search"))
         elif self.categories:
             crumbs.append(ui_api.text(self.categories[self.cat_active].get("name", "")))
-        crumbs.append("Программа передач")
+        crumbs.append(_("Programme guide"))
 
         def closed(*args):
             self.card_closed()
@@ -1202,7 +1209,7 @@ class Shell(Screen):
         if self.playing:
             return  # a second OK must not mint a second link
         self.playing = True
-        self.show_message("Подготавливаю видео…")
+        self.show_message(_("Preparing the video…"))
         path = ui_api.catalog_path(item.get("source") or self.source_id(), "play")
         # By persistent id: it plays even after the list was refreshed meanwhile.
         self.api(path, self.open_player, self.play_failed, body=ui_library.entry(item), stale=self.play_dropped, convert=True)
@@ -1213,7 +1220,7 @@ class Shell(Screen):
 
     def play_failed(self, problem):
         self.playing = False
-        self.show_message(problem.message, "OK — попробовать снова")
+        self.show_message(problem.message, _("OK — try again"))
 
     def open_player(self, result):
         self.hide_message()
@@ -1228,7 +1235,7 @@ class Shell(Screen):
             self.session.openWithCallback(self.player_closed, CatalogPlayer, ref)
         except Exception:
             self.playing = False
-            self.show_message("Не удалось открыть проигрыватель", "OK — попробовать снова")
+            self.show_message(_("Could not open the player"), _("OK — try again"))
 
     def player_closed(self, *args):
         self.playing = False
@@ -1236,4 +1243,5 @@ class Shell(Screen):
             self.hide_message()
             self.content().render(False, self.zone == "content")
             if args and args[0] == "failed":
-                self.show_toast("Канал не отвечает", "Источник не отдал видео — попробуйте позже или другой канал")
+                self.show_toast(_("The channel is not responding"),
+                                _("The source sent no video — try again later or another channel"))

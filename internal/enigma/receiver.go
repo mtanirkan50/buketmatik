@@ -14,13 +14,15 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"dreaminator/internal/i18n"
 )
 
-var ErrReceiverConflict = errors.New("букет изменился на ресивере; откройте его заново, прежде чем сохранять")
+var ErrReceiverConflict = i18n.Error("The bouquet changed on the receiver; open it again before saving")
 
 // ErrReceiverFileLeft means Delete unregistered the bouquet but could not
 // remove its file. The bouquet is gone from the TV; the file is an orphan.
-var ErrReceiverFileLeft = errors.New("букет убран из списка, но его файл не удалён")
+var ErrReceiverFileLeft = i18n.Error("The bouquet was removed from the list, but its file was not deleted")
 
 // removeFile is replaced in tests to simulate a failed unlink.
 var removeFile = os.Remove
@@ -34,7 +36,9 @@ type ReceiverChannel struct {
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	Reference string `json:"-"`
-	raw       string
+	// Unnamed: the bouquet gives no name, Name is a numbered placeholder.
+	Unnamed bool `json:"-"`
+	raw     string
 }
 type ReceiverBouquet struct {
 	ID       string            `json:"id"`
@@ -73,10 +77,10 @@ func readRegularLimit(path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, errors.New("ожидался обычный файл букета")
+		return nil, i18n.Error("A regular bouquet file was expected")
 	}
 	if fi.Size() > limit {
-		return nil, errors.New("файл букета слишком большой")
+		return nil, i18n.Error("The bouquet file is too large")
 	}
 	return os.ReadFile(path)
 }
@@ -104,7 +108,7 @@ func (s ReceiverStore) registered() ([]string, error) {
 }
 func (s ReceiverStore) read(id string) (ReceiverBouquet, error) {
 	if !nativeFilename(id) {
-		return ReceiverBouquet{}, errors.New("недопустимый букет ресивера")
+		return ReceiverBouquet{}, i18n.Error("Invalid receiver bouquet")
 	}
 	ids, err := s.registered()
 	if err != nil {
@@ -118,7 +122,7 @@ func (s ReceiverStore) read(id string) (ReceiverBouquet, error) {
 		}
 	}
 	if !found {
-		return ReceiverBouquet{}, errors.New("букет больше не зарегистрирован на ресивере")
+		return ReceiverBouquet{}, i18n.Error("The bouquet is no longer registered on the receiver")
 	}
 	data, err := readRegular(filepath.Join(s.Dir, id))
 	if err != nil {
@@ -146,16 +150,18 @@ func parseReceiver(id string, data []byte) ReceiverBouquet {
 			if strings.Contains(ref, "FROM BOUQUET") {
 				kind = "group"
 			}
-			name := "Канал " + strconv.Itoa(len(b.Channels)+1)
+			c := ReceiverChannel{ID: strconv.Itoa(len(b.Channels)), Kind: kind, Reference: ref, raw: line}
 			if len(parts) == 12 && parts[11] != "" {
-				name = parts[11]
+				c.Name = parts[11]
+			} else {
+				c.Name, c.Unnamed = i18n.T("Channel %d", len(b.Channels)+1), true
 			}
-			b.Channels = append(b.Channels, ReceiverChannel{ID: strconv.Itoa(len(b.Channels)), Name: name, Kind: kind, Reference: ref, raw: line})
+			b.Channels = append(b.Channels, c)
 		} else if len(b.Channels) > 0 {
 			c := &b.Channels[len(b.Channels)-1]
 			c.raw += line
 			if strings.HasPrefix(t, "#DESCRIPTION ") {
-				c.Name = strings.TrimPrefix(t, "#DESCRIPTION ")
+				c.Name, c.Unnamed = strings.TrimPrefix(t, "#DESCRIPTION "), false
 			}
 		} else {
 			b.header += line
@@ -197,7 +203,7 @@ func (s ReceiverStore) List() ([]ReceiverBouquet, error) {
 	for _, id := range ids {
 		b, err := s.Read(id)
 		if err != nil {
-			b = ReceiverBouquet{ID: id, Name: id, Error: "Файл букета недоступен"}
+			b = ReceiverBouquet{ID: id, Name: id, Error: i18n.T("The bouquet file is not accessible")}
 		}
 		b.Channels = nil
 		out = append(out, b)
@@ -207,7 +213,7 @@ func (s ReceiverStore) List() ([]ReceiverBouquet, error) {
 func receiverName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 512 || strings.ContainsFunc(name, unicode.IsControl) {
-		return "", errors.New("укажите название без переносов строк (до 512 байт)")
+		return "", i18n.Error("Enter a name without line breaks (up to 512 bytes)")
 	}
 	return name, nil
 }
@@ -217,7 +223,7 @@ func receiverData(b ReceiverBouquet, name string, order []string) ([]byte, error
 		return nil, err
 	}
 	if order == nil {
-		return nil, errors.New("не передан порядок каналов")
+		return nil, i18n.Error("The channel order is missing")
 	}
 	var out strings.Builder
 	named := false
@@ -238,7 +244,7 @@ func receiverData(b ReceiverBouquet, name string, order []string) ([]byte, error
 	for _, id := range order {
 		i, err := strconv.Atoi(id)
 		if err != nil || i < 0 || i >= len(b.Channels) || b.Channels[i].ID != id || seen[id] {
-			return nil, errors.New("список содержит неизвестный или повторный канал")
+			return nil, i18n.Error("The list contains an unknown or repeated channel")
 		}
 		seen[id] = true
 		raw := b.Channels[i].raw
@@ -337,7 +343,7 @@ func (s ReceiverStore) Undo(id, expected string) (ReceiverBouquet, error) {
 	}
 	u, err := s.undo(id, b.Revision)
 	if err != nil {
-		return b, errors.New("нет сохранения для отмены")
+		return b, i18n.Error("There is no saved version to undo")
 	}
 	if u.After != expected {
 		return b, ErrReceiverConflict

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Dreaminator config.xml
+  Copy to /etc/dreaminator/config.xml (FTP/SCP or inside your image).
+  Dreaminator reads it at start and within 30 seconds after every change:
+  it adds the suppliers, refreshes them, builds the bouquets and sends them
+  to the TV by itself. Changes made later on the tablet stay until this file
+  changes again.
+
+  Bu dosyayi /etc/dreaminator/config.xml olarak kopyalayin. Dreaminator
+  acilista ve dosya her degistiginde (30 sn icinde) okur: saglayicilari
+  ekler, kanallari ceker, buketleri olusturur ve TV'ye kendisi gonderir.
+
+  Diese Datei als /etc/dreaminator/config.xml ablegen. Dreaminator liest sie
+  beim Start und innerhalb von 30 s nach jeder Aenderung, legt die Anbieter
+  an, erstellt die Bouquets und sendet sie selbst an den Fernseher.
+-->
+<config>
+  <!-- auto = receiver menu language / alici menu dili / Menuesprache; or tr, de, en -->
+  <language>auto</language>
+
+  <!-- 4097 GStreamer (default), 5001 gstplayer, 5002 exteplayer3 (needs ServiceApp) -->
+  <streamtype>5002</streamtype>
+
+  <!-- hour of the nightly refresh, -1 = off / gece guncelleme saati / naechtliche Aktualisierung -->
+  <refreshhour>4</refreshhour>
+
+  <!-- 1 = IPTV bouquets above the satellite bouquets, 0 = below -->
+  <bouquettop>0</bouquettop>
+
+  <!-- 1 = channel logos as picons / kanal logolari / Senderlogos -->
+  <picons>1</picons>
+
+  <!-- Stalker / Ministra portal (MAG). One <supplier> per portal or account. -->
+  <supplier>
+    <name>My IPTV</name>
+    <enabled>1</enabled>
+    <type>stalker</type>
+    <portal><![CDATA[http://portal.example.com/c/]]></portal>
+    <!-- the MAC registered at the provider; "auto" = this receiver's own MAC -->
+    <mac>00:1A:79:00:00:00</mac>
+    <!-- only if the provider gave them: -->
+    <serial></serial>
+    <deviceid></deviceid>
+    <deviceid2></deviceid2>
+    <username></username>
+    <password></password>
+    <!-- optional XMLTV guide; empty = the portal's own guide -->
+    <epgurl></epgurl>
+
+    <!-- 1 = one bouquet per provider group, kept up to date automatically -->
+    <allbouquet>1</allbouquet>
+    <!-- optional text in front of every bouquet name: "IPTV - Sport" -->
+    <bouquetprefix></bouquetprefix>
+    <!-- optional group filters, comma separated, * and ? wildcards, case-insensitive -->
+    <includegroups>TR*, Sport*</includegroups>
+    <excludegroups>*XXX*, *Adult*</excludegroups>
+  </supplier>
+
+  <!-- Xtream Codes account
+  <supplier>
+    <name>Xtream</name>
+    <type>xtream</type>
+    <server><![CDATA[http://xtream.example.com:8080]]></server>
+    <username>user</username>
+    <password>pass</password>
+    <allbouquet>1</allbouquet>
+  </supplier>
+  -->
+
+  <!-- M3U playlist
+  <supplier>
+    <name>M3U</name>
+    <type>m3u</type>
+    <m3uurl><![CDATA[http://example.com/get.php?username=u&password=p&type=m3u_plus&output=ts]]></m3uurl>
+    <epgurl><![CDATA[http://example.com/xmltv.php?username=u&password=p]]></epgurl>
+    <allbouquet>1</allbouquet>
+  </supplier>
+  -->
+</config>

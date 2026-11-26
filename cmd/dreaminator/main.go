@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ import (
 	_ "golang.org/x/crypto/x509roots/fallback"
 
 	"dreaminator/internal/app"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/server"
 	"dreaminator/web"
 )
@@ -28,16 +30,19 @@ import (
 var version = "dev"
 
 func main() {
-	listen := flag.String("listen", ":8088", "адрес веб-интерфейса")
-	dataDir := flag.String("data", "/etc/dreaminator", "папка с настройками и кэшем")
-	e2Dir := flag.String("e2dir", "/etc/enigma2", "папка с бакетами Enigma2")
-	epgDir := flag.String("epgimport-dir", "/etc/epgimport", "папка настроек EPGImport")
-	pluginDir := flag.String("plugin-dir", "/usr/lib/enigma2/python/Plugins/Extensions", "папка плагинов Enigma2")
-	publicURL := flag.String("public-url", "", "адрес, по которому EPGImport забирает программу (по умолчанию http://127.0.0.1:<порт>)")
-	webif := flag.String("webif", "http://127.0.0.1", "адрес OpenWebif по умолчанию (пусто — не обращаться к ресиверу)")
-	logFile := flag.String("log", "", "файл журнала (по умолчанию stderr)")
-	piconDir := flag.String("picon-dir", "", "папка пиконов (по умолчанию — та, которую использует Enigma2)")
-	showVersion := flag.Bool("version", false, "показать версию")
+	listen := flag.String("listen", ":8088", "address of the web interface")
+	dataDir := flag.String("data", "/etc/dreaminator", "folder for settings and cache")
+	e2Dir := flag.String("e2dir", "/etc/enigma2", "folder with the Enigma2 bouquets")
+	epgDir := flag.String("epgimport-dir", "/etc/epgimport", "EPGImport settings folder")
+	pluginDir := flag.String("plugin-dir", "/usr/lib/enigma2/python/Plugins/Extensions", "Enigma2 plugin folder")
+	publicURL := flag.String("public-url", "", "address EPGImport fetches the guide from (default http://127.0.0.1:<port>)")
+	webif := flag.String("webif", "http://127.0.0.1", "default OpenWebif address (empty: do not contact the receiver)")
+	logFile := flag.String("log", "", "log file (default stderr)")
+	piconDir := flag.String("picon-dir", "", "picon folder (default: the one Enigma2 uses)")
+	passwordFile := flag.String("password-file", "", "web password file, created with a random password if missing (default <data>/web-password)")
+	configFile := flag.String("config", "", "config.xml with suppliers, language and settings, applied when it changes (default <data>/config.xml)")
+	settingsFile := flag.String("e2settings", i18n.DefaultSettingsPath, "Enigma2 settings file; the interface follows its menu language")
+	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 
 	if *showVersion {
@@ -65,7 +70,7 @@ func main() {
 
 	_, port, err := net.SplitHostPort(*listen)
 	if err != nil {
-		logger.Fatalf("неверный -listen: %v", err)
+		logger.Fatalf("invalid -listen: %v", err)
 	}
 	if *publicURL == "" {
 		*publicURL = "http://127.0.0.1:" + port
@@ -85,18 +90,38 @@ func main() {
 	if *piconDir != "" {
 		cfg.PiconCandidates = []string{*piconDir}
 	}
+	// The language must be known before the state is loaded: the first
+	// start names the default channel list in it.
+	i18n.SetSettingsPath(*settingsFile)
+	if *configFile == "" {
+		*configFile = filepath.Join(*dataDir, "config.xml")
+	}
+	if data, err := os.ReadFile(*configFile); err == nil {
+		if c, err := app.ParseProvision(data); err == nil {
+			i18n.SetOverride(c.Language)
+		}
+	}
 	a, err := app.New(cfg, defaults, logger)
 	if err != nil {
 		logger.Fatal(err)
 	}
 
+	if *passwordFile == "" {
+		*passwordFile = filepath.Join(*dataDir, "web-password")
+	}
+	password, err := server.LoadOrCreatePassword(*passwordFile)
+	if err != nil {
+		logger.Fatalf("web password: %v", err)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	a.Start(ctx)
+	go a.WatchProvision(ctx, *configFile, 30*time.Second)
 
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           server.New(a, web.Static()),
+		Handler:           server.Protect(server.New(a, web.Static()), password),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	stopped := make(chan struct{})
@@ -110,7 +135,7 @@ func main() {
 		a.SaveLibrary()
 	}()
 
-	logger.Printf("dreaminator %s запущен на %s", version, *listen)
+	logger.Printf("dreaminator %s listening on %s", version, *listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Fatal(err)
 	}

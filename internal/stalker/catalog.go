@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 	"unsafe"
+
+	"dreaminator/internal/i18n"
 )
 
 type CatalogCategory struct {
@@ -78,18 +80,18 @@ type CatalogPage struct {
 }
 
 // ErrCatalogUnsupported identifies an absent provider catalog section.
-var ErrCatalogUnsupported = errors.New("этот раздел не поддерживается порталом")
+var ErrCatalogUnsupported = i18n.Error("The portal does not support this section")
 
 // ErrCatalogNetwork identifies a transport failure without exposing its URL.
-var ErrCatalogNetwork = errors.New("нет связи с порталом")
+var ErrCatalogNetwork = i18n.Error("No connection to the portal")
 
 const maxCatalogResponseBytes = 8 << 20
 const catalogEpisodePageSize = 50
 
-var errCatalogResponseTooLarge = errors.New("ответ каталога слишком большой")
+var errCatalogResponseTooLarge = i18n.Error("The catalog answer is too large")
 
-var errCatalog = errors.New("портал не вернул каталог")
-var errCatalogLink = errors.New("портал не выдал ссылку для воспроизведения")
+var errCatalog = i18n.Error("The portal did not return the catalog")
+var errCatalogLink = i18n.Error("The portal gave no playback link")
 
 func catalogError(err error) error {
 	if errors.Is(err, context.Canceled) {
@@ -210,7 +212,7 @@ func (c *Client) CatalogPage(ctx context.Context, q CatalogQuery) (CatalogPage, 
 			season := *parent
 			season.Key = ""
 			season.Kind = "season"
-			season.Name = "Эпизоды"
+			season.Name = i18n.T("Episodes")
 			season.Number = ""
 			season.MovieID = parent.ID
 			season.SeasonID = parent.ID
@@ -232,7 +234,7 @@ func (c *Client) CatalogPage(ctx context.Context, q CatalogQuery) (CatalogPage, 
 				item.Key = ""
 				item.Kind = "episode"
 				item.Episode = episode
-				item.Name = "Эпизод " + episode
+				item.Name = i18n.T("Episode %s", episode)
 				item.Number = episode
 				item.Description = ""
 				item.embedded = nil

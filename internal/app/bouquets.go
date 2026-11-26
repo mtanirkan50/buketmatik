@@ -1,14 +1,15 @@
 package app
 
 import (
-	"errors"
 	"strings"
+
+	"dreaminator/internal/i18n"
 )
 
 func (a *App) CreateBouquet(name string, refs []ChannelRef) (*Bouquet, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, errors.New("придумайте название списка")
+		return nil, i18n.Error("Give the list a name")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -35,7 +36,7 @@ func (a *App) UpdateBouquet(id string, p BouquetPatch) error {
 	if p.Name != nil {
 		name := strings.TrimSpace(*p.Name)
 		if name == "" {
-			return errors.New("название не может быть пустым")
+			return i18n.Error("The name cannot be empty")
 		}
 		b.Name = name
 	}

@@ -20,18 +20,58 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 const (
 	UserAgent = "Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG250"
-	timezone  = "Europe/Berlin"
 	stbVer    = "ImageDescription: 0.2.18-r14-pub-250; ImageDate: Fri Jan 15 15:20:44 EET 2016; PORTAL version: 5.6.0; API Version: JS API version: 328; STB API version: 134; Player Engine version: 0x566"
+
+	// fallbackTimezone is used when the receiver does not say where it is.
+	fallbackTimezone = "Europe/Istanbul"
 )
+
+// timezone is sent to the portal like a MAG does, and the portal's guide
+// times are read in it. It follows the receiver's own setting.
+var timezone = detectTimezone(os.Getenv("TZ"), "/etc/timezone", "/etc/localtime")
+
+// detectTimezone finds the receiver's IANA zone: TZ, then /etc/timezone, then
+// the /etc/localtime link (Enigma2 points it at /usr/share/zoneinfo/<zone>
+// when the time zone is changed in the menu).
+func detectTimezone(env, tzFile, localtime string) string {
+	candidates := []string{strings.TrimPrefix(strings.TrimSpace(env), ":")}
+	if b, err := os.ReadFile(tzFile); err == nil {
+		candidates = append(candidates, strings.TrimSpace(string(b)))
+	}
+	if target, err := os.Readlink(localtime); err == nil {
+		if i := strings.Index(target, "zoneinfo/"); i >= 0 {
+			candidates = append(candidates, target[i+len("zoneinfo/"):])
+		}
+	}
+	for _, name := range candidates {
+		if validZone(name) {
+			return name
+		}
+	}
+	return fallbackTimezone
+}
+
+// validZone accepts region names only: "UTC", "Local" or POSIX TZ strings
+// say nothing a portal could use.
+func validZone(name string) bool {
+	if !strings.Contains(name, "/") || strings.HasPrefix(name, "/") || strings.Contains(name, "..") {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
+}
 
 // Identity is what the portal knows the "set-top box" by. Only the MAC is
 // required; the rest is sent when the provider handed it out. Device ids are
@@ -71,7 +111,7 @@ type Client struct {
 }
 
 var (
-	ErrAuth = errors.New("портал не принял приставку")
+	ErrAuth = i18n.Error("The portal did not accept the set-top box")
 	macRe   = regexp.MustCompile(`^[0-9A-F]{12}$`)
 )
 
@@ -80,7 +120,7 @@ var (
 func NormalizeMAC(s string) (string, error) {
 	hexOnly := strings.ToUpper(strings.NewReplacer(":", "", "-", "", ".", "", " ", "").Replace(strings.TrimSpace(s)))
 	if !macRe.MatchString(hexOnly) {
-		return "", fmt.Errorf("MAC-адрес %q не похож на 00:1A:79:XX:XX:XX", s)
+		return "", errors.New(i18n.T("The MAC address %q does not look like 00:1A:79:XX:XX:XX", s))
 	}
 	parts := make([]string, 6)
 	for i := range parts {
@@ -218,7 +258,7 @@ type httpError struct {
 }
 
 func (e *httpError) Error() string {
-	return fmt.Sprintf("портал ответил: %d %s", e.status, http.StatusText(e.status))
+	return i18n.T("The portal answered: %d %s", e.status, http.StatusText(e.status))
 }
 
 // raw sends one request to endpoint and returns the body.
@@ -281,7 +321,7 @@ func js(body []byte) (json.RawMessage, error) {
 		if len(text) > 120 {
 			text = text[:120] + "…"
 		}
-		return nil, fmt.Errorf("портал ответил непонятно: %q", text)
+		return nil, errors.New(i18n.T("The portal sent an unexpected answer: %q", text))
 	}
 	return env.JS, nil
 }
@@ -302,7 +342,7 @@ func (c *Client) Call(ctx context.Context, params ...param) (json.RawMessage, er
 
 		status, body, err := c.raw(ctx, endpoint, params, token)
 		if err != nil {
-			return nil, fmt.Errorf("нет связи с порталом: %w", err)
+			return nil, fmt.Errorf(i18n.T("No connection to the portal: %w"), err)
 		}
 		if isAuthFailure(status, body) {
 			if attempt == 0 {
@@ -334,7 +374,7 @@ func Candidates(portal string) ([]string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("адрес портала %q не похож на ссылку", portal)
+		return nil, errors.New(i18n.T("The portal address %q does not look like a link", portal))
 	}
 	u.RawQuery, u.Fragment = "", ""
 	path := strings.TrimRight(u.Path, "/")
@@ -427,7 +467,7 @@ func (c *Client) discover(ctx context.Context) error {
 				continue
 			}
 			// Refused / DNS: every candidate shares the host.
-			return fmt.Errorf("нет связи с порталом: %w", err)
+			return fmt.Errorf(i18n.T("No connection to the portal: %w"), err)
 		}
 		switch {
 		case isAuthFailure(status, body):
@@ -442,15 +482,15 @@ func (c *Client) discover(ctx context.Context) error {
 				c.authed = true
 				return nil
 			}
-			last = fmt.Errorf("%s: не портал Stalker", endpoint)
+			last = errors.New(i18n.T("%s: not a Stalker portal", endpoint))
 		default:
 			last = fmt.Errorf("%s: %d %s", endpoint, status, http.StatusText(status))
 		}
 	}
 	if last == nil {
-		last = errors.New("портал не найден")
+		last = i18n.Error("Portal not found")
 	}
-	return fmt.Errorf("не удалось найти API портала: %w", last)
+	return fmt.Errorf(i18n.T("Could not find the portal API: %w"), last)
 }
 
 type flex string
@@ -487,10 +527,10 @@ func (c *Client) authenticate(ctx context.Context) error {
 		p("type", "stb"), p("action", "handshake"), p("token", c.sess.Token), p("prehash", ph),
 	}, "")
 	if err != nil {
-		return fmt.Errorf("нет связи с порталом: %w", err)
+		return fmt.Errorf(i18n.T("No connection to the portal: %w"), err)
 	}
 	if status != http.StatusOK || isAuthFailure(status, body) {
-		return fmt.Errorf("%w: рукопожатие не удалось (%d)", ErrAuth, status)
+		return fmt.Errorf(i18n.T("%w: handshake failed (%d)"), ErrAuth, status)
 	}
 	payload, err := js(body)
 	if err != nil {
@@ -502,7 +542,7 @@ func (c *Client) authenticate(ctx context.Context) error {
 		NotValid flex   `json:"not_valid"`
 	}
 	if json.Unmarshal(payload, &hs) != nil || hs.Token == "" {
-		return fmt.Errorf("%w: портал не выдал токен", ErrAuth)
+		return fmt.Errorf(i18n.T("%w: the portal gave no token"), ErrAuth)
 	}
 	c.random = hs.Random
 	if c.random == "" {
@@ -538,7 +578,7 @@ func (c *Client) authenticate(ctx context.Context) error {
 		}
 		status, body, err := c.raw(ctx, c.sess.Endpoint, params, token)
 		if err != nil {
-			return nil, fmt.Errorf("нет связи с порталом: %w", err)
+			return nil, fmt.Errorf(i18n.T("No connection to the portal: %w"), err)
 		}
 		if status != http.StatusOK || isAuthFailure(status, body) {
 			return nil, fmt.Errorf("%w (%s)", ErrAuth, strings.TrimSpace(string(body)))
@@ -549,7 +589,7 @@ func (c *Client) authenticate(ctx context.Context) error {
 		}
 		var obj map[string]json.RawMessage
 		if json.Unmarshal(payload, &obj) != nil {
-			return nil, fmt.Errorf("%w: непонятный ответ на get_profile", ErrAuth)
+			return nil, fmt.Errorf(i18n.T("%w: unexpected answer to get_profile"), ErrAuth)
 		}
 		return obj, nil
 	}
@@ -566,23 +606,23 @@ func (c *Client) authenticate(ctx context.Context) error {
 	switch {
 	case str("status") == "2":
 		if c.ID.Login == "" {
-			return fmt.Errorf("%w: портал просит логин и пароль — укажите их в настройках плейлиста", ErrAuth)
+			return fmt.Errorf(i18n.T("%w: the portal asks for a username and password — enter them in the playlist settings"), ErrAuth)
 		}
 		_, body, err := c.raw(ctx, c.sess.Endpoint, []param{
 			p("type", "stb"), p("action", "do_auth"), p("login", c.ID.Login), p("password", c.ID.Password),
 			p("device_id", c.ID.DeviceID), p("device_id2", c.ID.DeviceID2),
 		}, token)
 		if err != nil {
-			return fmt.Errorf("нет связи с порталом: %w", err)
+			return fmt.Errorf(i18n.T("No connection to the portal: %w"), err)
 		}
 		if payload, err := js(body); err != nil || strings.TrimSpace(string(payload)) != "true" {
-			return fmt.Errorf("%w: неверный логин или пароль", ErrAuth)
+			return fmt.Errorf(i18n.T("%w: wrong username or password"), ErrAuth)
 		}
 		if obj, err = profile("1"); err != nil {
 			return err
 		}
 		if s := str("status"); s != "" && s != "0" {
-			return fmt.Errorf("%w: вход не подтверждён (статус %s)", ErrAuth, s)
+			return fmt.Errorf(i18n.T("%w: login not confirmed (status %s)"), ErrAuth, s)
 		}
 	case str("status") != "" && str("status") != "0", str("msg") != "", str("block_msg") != "":
 		reason := str("block_msg")
@@ -590,7 +630,7 @@ func (c *Client) authenticate(ctx context.Context) error {
 			reason = str("msg")
 		}
 		if reason == "" {
-			reason = "MAC-адрес не зарегистрирован или заблокирован"
+			reason = i18n.T("The MAC address is not registered or is blocked")
 		}
 		return fmt.Errorf("%w: %s", ErrAuth, reason)
 	}

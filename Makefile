@@ -9,8 +9,10 @@ IPK     := dist/dreaminator_$(VERSION)_all.ipk
 VU_BOX_ENV := GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0
 VU_BINARY  := dist/vuuno4kse/dreaminator
 VU_IPK     := dist/dreaminator_$(VERSION)_vuuno4kse.ipk
+VUZ_BINARY := dist/vuzero4k/dreaminator
+VUZ_IPK    := dist/dreaminator_$(VERSION)_vuzero4k.ipk
 
-.PHONY: dev test web-test box ipk box-vuuno4kse ipk-vuuno4kse deploy logs icons ui-assets clean sim sim-logs sim-stop sim-reset docs plugin-unit plugin-test
+.PHONY: dev test web-test box ipk box-vuuno4kse ipk-vuuno4kse box-vuzero4k ipk-vuzero4k deploy logs icons ui-assets clean sim sim-logs sim-stop sim-reset docs plugin-unit plugin-test
 
 ## dev: run locally against a fake receiver in ./dev (no OpenWebif)
 dev:
@@ -45,6 +47,15 @@ box-vuuno4kse:
 ## ipk-vuuno4kse: separate ARMv7 package; never overwrites the DM520 build
 ipk-vuuno4kse: box-vuuno4kse
 	go run ./tools/mkipk -version $(VERSION) -arch vuuno4kse -binary $(VU_BINARY) -out $(VU_IPK)
+
+## box-vuzero4k: cross-compile for Vu+ Zero 4K (BCM72604, 32-bit ARMv7, openATV 8)
+box-vuzero4k:
+	mkdir -p $(dir $(VUZ_BINARY))
+	$(VU_BOX_ENV) go build -trimpath -ldflags "$(LDFLAGS)" -o $(VUZ_BINARY) ./cmd/dreaminator
+
+## ipk-vuzero4k: separate ARMv7 package; opkg on the Zero 4K only accepts its own architecture
+ipk-vuzero4k: box-vuzero4k
+	go run ./tools/mkipk -version $(VERSION) -arch vuzero4k -binary $(VUZ_BINARY) -out $(VUZ_IPK)
 
 ## deploy: copy the package to the receiver over SSH and install it
 deploy: ipk

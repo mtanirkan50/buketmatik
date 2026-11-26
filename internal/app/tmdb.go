@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/stalker"
 	"dreaminator/internal/tmdb"
 )
@@ -31,34 +32,33 @@ import (
 // replaces Settings wholesale and therefore cannot touch it.
 
 const (
-	tmdbDefaultLanguage = "ru-RU"
-	tmdbRequestTimeout  = 8 * time.Second
-	tmdbLookupTimeout   = 25 * time.Second // a whole lookup: search, maybe a second search, details
-	tmdbConcurrent      = 2
-	tmdbPositiveTTL     = 24 * time.Hour
-	tmdbNegativeTTL     = time.Hour
-	tmdbCacheEntries    = 1024
-	tmdbTitleBytes      = 2 << 20
-	tmdbSeasonEntries   = 128
-	tmdbSeasonBytes     = 1 << 20
-	tmdbImageBytes      = 4 << 20
-	tmdbImageMax        = 1536 << 10
-	tmdbMaxOverrides    = 1000
-	tmdbPosterSize      = "w342"
-	tmdbBackdropSize    = "w780"
-	tmdbProfileSize     = "w185" // actor portraits: 185x278, shown at 120x180
-	tmdbStillSize       = "w300" // episode stills: 300x169
-	tmdbThumbSize       = "w185" // candidate list in the tablet browser
-	tmdbMaxCandidates   = 12
+	tmdbRequestTimeout = 8 * time.Second
+	tmdbLookupTimeout  = 25 * time.Second // a whole lookup: search, maybe a second search, details
+	tmdbConcurrent     = 2
+	tmdbPositiveTTL    = 24 * time.Hour
+	tmdbNegativeTTL    = time.Hour
+	tmdbCacheEntries   = 1024
+	tmdbTitleBytes     = 2 << 20
+	tmdbSeasonEntries  = 128
+	tmdbSeasonBytes    = 1 << 20
+	tmdbImageBytes     = 4 << 20
+	tmdbImageMax       = 1536 << 10
+	tmdbMaxOverrides   = 1000
+	tmdbPosterSize     = "w342"
+	tmdbBackdropSize   = "w780"
+	tmdbProfileSize    = "w185" // actor portraits: 185x278, shown at 120x180
+	tmdbStillSize      = "w300" // episode stills: 300x169
+	tmdbThumbSize      = "w185" // candidate list in the tablet browser
+	tmdbMaxCandidates  = 12
 )
 
 var (
-	ErrTMDBDisabled     = errors.New("TMDB выключен или не задан ключ API — включите его в настройках")
-	errTMDBArtwork      = errors.New("картинка TMDB не подходит для ресивера")
-	errTMDBNotMatchable = errors.New("для этой записи TMDB не используется")
-	errTMDBBadChoice    = errors.New("неверная запись TMDB")
-	errTMDBKeyFormat    = errors.New("это не похоже на ключ API TMDB: нужен «Ключ API» (v3) — 32 латинские буквы и цифры из настроек аккаунта themoviedb.org")
-	errTMDBLanguage     = errors.New("неверный язык: нужен код вида ru-RU")
+	ErrTMDBDisabled     = i18n.Error("TMDB is off or has no API key — turn it on in the settings")
+	errTMDBArtwork      = i18n.Error("The TMDB picture does not suit the receiver")
+	errTMDBNotMatchable = i18n.Error("TMDB is not used for this entry")
+	errTMDBBadChoice    = i18n.Error("Invalid TMDB entry")
+	errTMDBKeyFormat    = i18n.Error("This does not look like a TMDB API key: the “API Key” (v3) is needed — 32 letters and digits from the themoviedb.org account settings")
+	errTMDBLanguage     = i18n.Error("Invalid language: a code like en-US is needed")
 )
 
 // TMDBInfo is what TMDB adds to a catalog card.
@@ -125,6 +125,7 @@ type tmdbService struct {
 	once      sync.Once
 	mu        sync.Mutex
 	gen       uint64 // bumped when the key, language or a manual match changes
+	lang      string // TMDB language of what the caches hold
 	apiBase   string
 	imageBase string
 	timeout   time.Duration
@@ -229,7 +230,20 @@ func (t *tmdbService) forget(rk tmdbRootKey) {
 
 func genKey(gen uint64, key string) string { return strconv.FormatUint(gen, 10) + "\x00" + key }
 
-func tmdbLanguage(c TMDBConfig) string { return cmp.Or(c.Language, tmdbDefaultLanguage) }
+func tmdbLanguage(c TMDBConfig) string { return cmp.Or(c.Language, tmdbDefaultLanguage()) }
+
+// tmdbDefaultLanguage follows the interface language unless the user picked
+// a TMDB language: titles and descriptions then match the menus.
+func tmdbDefaultLanguage() string {
+	switch i18n.Lang() {
+	case "tr":
+		return "tr-TR"
+	case "de":
+		return "de-DE"
+	default:
+		return "en-US"
+	}
+}
 
 // tmdbEnv snapshots what a lookup needs, so no network I/O happens under a.mu.
 // ok is false when TMDB is off or has no key.
@@ -263,8 +277,19 @@ func (a *App) tmdbEnvLocked() tmdbEnv {
 		t.hcTLS = a.st.Settings.InsecureTLS
 	}
 	ua := "Dreaminator/" + cmp.Or(a.cfg.Version, "dev")
+	lang := tmdbLanguage(a.st.TMDB)
+	// The default follows the receiver's menu language, which can change
+	// without a TMDB setting changing: drop what was learned in the old one.
+	if t.lang != "" && t.lang != lang {
+		t.gen++
+		t.matches.Clear()
+		t.titles.Clear()
+		t.seasons.Clear()
+		t.pictures.Clear()
+	}
+	t.lang = lang
 	return tmdbEnv{
-		client:    &tmdb.Client{HTTP: t.hc, APIBase: t.apiBase, Key: a.st.TMDB.APIKey, Language: tmdbLanguage(a.st.TMDB), UserAgent: ua, Limiter: t.limiter},
+		client:    &tmdb.Client{HTTP: t.hc, APIBase: t.apiBase, Key: a.st.TMDB.APIKey, Language: lang, UserAgent: ua, Limiter: t.limiter},
 		hc:        t.hc,
 		gen:       t.gen,
 		imageBase: t.imageBase,
@@ -789,9 +814,9 @@ func (a *App) UpdateTMDB(in TMDBUpdate) (TMDBStatus, error) {
 	}
 	st := tmdbStatus(next)
 	if err := a.save(); err != nil {
-		return st, errors.New("не удалось сохранить настройки TMDB")
+		return st, i18n.Error("Could not save the TMDB settings")
 	}
-	a.log.Printf("TMDB: включён=%v, язык %s, ключ задан=%v", st.Enabled, st.Language, st.KeySet)
+	a.log.Printf("TMDB: enabled=%v, language %s, key set=%v", st.Enabled, st.Language, st.KeySet)
 	return st, nil
 }
 
@@ -813,7 +838,7 @@ func (a *App) TestTMDB(ctx context.Context, apiKey string) TMDBTestResult {
 		key = stored
 	}
 	if key == "" {
-		return TMDBTestResult{Error: "Сначала вставьте ключ API"}
+		return TMDBTestResult{Error: i18n.T("Paste the API key first")}
 	}
 	if !tmdb.ValidKey(key) {
 		return TMDBTestResult{Error: errTMDBKeyFormat.Error()}
@@ -833,15 +858,15 @@ func (a *App) TestTMDB(ctx context.Context, apiKey string) TMDBTestResult {
 func tmdbTestMessage(err error) string {
 	switch {
 	case errors.Is(err, tmdb.ErrUnauthorized):
-		return "Ключ не подошёл: TMDB его не принял. Скопируйте «Ключ API» (v3) из настроек аккаунта themoviedb.org → API."
+		return i18n.T("The key did not work: TMDB refused it. Copy the “API Key” (v3) from the themoviedb.org account settings → API.")
 	case errors.Is(err, tmdb.ErrRateLimited):
-		return "TMDB просит подождать: слишком много запросов. Попробуйте через минуту."
+		return i18n.T("TMDB asks to wait: too many requests. Try again in a minute.")
 	case errors.Is(err, tmdb.ErrNetwork), errors.Is(err, tmdb.ErrTimeout), errors.Is(err, context.Canceled):
-		return "Нет связи с TMDB — проверьте, что у ресивера есть интернет."
+		return i18n.T("No connection to TMDB — check that the receiver has internet access.")
 	case errors.Is(err, tmdb.ErrUnavailable):
-		return "TMDB временно недоступен — попробуйте позже."
+		return i18n.T("TMDB is temporarily unavailable — try again later.")
 	}
-	return "TMDB прислал непонятный ответ — попробуйте позже."
+	return i18n.T("TMDB sent an unexpected answer — try again later.")
 }
 
 // ---- manual matching (WebUI) ----
@@ -920,7 +945,7 @@ func (a *App) TMDBMatch(ctx context.Context, sourceID, key string) (TMDBMatchVie
 	default:
 		_, view.Reason = tmdb.Pick(ranked)
 		if ov != nil {
-			view.Error = "Выбранная вручную запись больше не существует в TMDB — выберите другую или сбросьте выбор."
+			view.Error = i18n.T("The entry chosen by hand no longer exists on TMDB — choose another one or reset the choice.")
 		}
 	}
 	return view, nil
@@ -956,7 +981,7 @@ var tmdbLinkRe = regexp.MustCompile(`^https?://(?:www\.)?themoviedb\.org/(movie|
 func (a *App) TMDBSearch(ctx context.Context, query, kind, year string) ([]TMDBCandidate, error) {
 	query = strings.TrimSpace(query)
 	if kind != "movie" && kind != "tv" {
-		return nil, errors.New("тип должен быть movie или tv")
+		return nil, i18n.Error("The type must be movie or tv")
 	}
 	if query == "" {
 		return []TMDBCandidate{}, nil
@@ -999,7 +1024,7 @@ func (a *App) SetTMDBMatch(ctx context.Context, sourceID, key string, id int, ki
 	}
 	title, err := a.tmdbTitle(ctx, env, kind, id)
 	if errors.Is(err, tmdb.ErrNotFound) {
-		return nil, errors.New("в TMDB нет такой записи")
+		return nil, i18n.Error("TMDB has no such entry")
 	}
 	if err != nil {
 		return nil, a.tmdbNote(err)
@@ -1049,7 +1074,7 @@ func (a *App) tmdbSetOverride(rk tmdbRootKey, ov *TMDBOverride) error {
 	}
 	a.st.TMDB.Overrides = list
 	if err := a.save(); err != nil {
-		return errors.New("не удалось сохранить выбор")
+		return i18n.Error("Could not save the choice")
 	}
 	return nil
 }

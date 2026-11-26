@@ -9,11 +9,17 @@ from Screens.Screen import Screen
 
 try:
     from . import ui_api, ui_epgkey
+    from .i18n import N_, _
 except (ImportError, ValueError):
     import ui_api
     import ui_epgkey
+    from i18n import N_, _
 
-NAME = "Архив Dreaminator"
+NAME = N_("Dreaminator catch-up")  # English; translated where shown
+
+
+def xml_text(value):
+    return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def open_archive(session, service=None, serviceref=None, **kwargs):
@@ -50,17 +56,17 @@ class BouquetArchiveScreen(Screen):
         except (ImportError, ValueError):
             import plugin
         from enigma import getDesktop
-        self.skin = plugin.scale_skin('''<screen name="DreaminatorBouquetArchive" position="center,center" size="1100,240" title="Архив Dreaminator" backgroundColor="#10141a">
+        self.skin = plugin.scale_skin('''<screen name="DreaminatorBouquetArchive" position="center,center" size="1100,240" title="%s" backgroundColor="#10141a">
             <widget name="status" position="40,30" size="1020,110" font="Regular;32" foregroundColor="#ffffff" backgroundColor="#10141a" />
             <widget name="hint" position="40,165" size="1020,40" font="Regular;25" foregroundColor="#a8adb6" backgroundColor="#10141a" />
-        </screen>''', getDesktop(0).size().width())
+        </screen>''' % xml_text(_(NAME)), getDesktop(0).size().width())
         Screen.__init__(self, session)
-        self.setTitle(NAME)
+        self.setTitle(_(NAME))
         self.ref = ref
         self.closed = False
         self.loading = False
-        self["status"] = Label("Открываю архив канала…")
-        self["hint"] = Label("Back — вернуться в список каналов")
+        self["status"] = Label(_("Opening the channel's catch-up…"))
+        self["hint"] = Label(_("Back — return to the channel list"))
         self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
             "cancel": self.close, "red": self.close, "yellow": self.load,
         }, -1)
@@ -74,10 +80,10 @@ class BouquetArchiveScreen(Screen):
         if self.closed or self.loading:
             return
         if not ui_epgkey.is_stream(self.ref):
-            self["status"].setText("Выберите IPTV-канал из плейлистов Dreaminator")
+            self["status"].setText(_("Choose an IPTV channel from the Dreaminator playlists"))
             return
         self.loading = True
-        self["status"].setText("Открываю архив канала…")
+        self["status"].setText(_("Opening the channel's catch-up…"))
         path = ui_api.query_path("/api/catalog/service", ref=self.ref)
         threads.deferToThread(ui_api.request_json, path, None, 5, True).addCallbacks(self.resolved, self.failed)
 
@@ -87,10 +93,10 @@ class BouquetArchiveScreen(Screen):
             return
         source, item = (found or {}).get("source") or {}, (found or {}).get("item") or {}
         if not source.get("id") or not item.get("key"):
-            self["status"].setText("Этого канала нет в плейлистах Dreaminator")
+            self["status"].setText(_("This channel is not in the Dreaminator playlists"))
             return
         if not item.get("archive"):
-            self["status"].setText("У этого канала нет архива в плейлисте провайдера")
+            self["status"].setText(_("The provider's playlist has no catch-up for this channel"))
             return
         try:
             from .ui_guide import GuideScreen
@@ -101,13 +107,13 @@ class BouquetArchiveScreen(Screen):
 
         def allowed(**unused):
             if not self.closed:
-                self.session.openWithCallback(self.close, GuideScreen, source, item, NAME, None, True)
+                self.session.openWithCallback(self.close, GuideScreen, source, item, _(NAME), None, True)
 
         # Authorize from the loader, which stays modal while the native
         # context menu waits to close. A PIN callback can then safely open
         # the guide, without racing the context menu's deferred close.
-        self["status"].setText("Доступ к каналу защищён PIN-кодом")
-        self["hint"].setText("Жёлтая — повторить · Back — вернуться в список")
+        self["status"].setText(_("This channel is protected by a PIN"))
+        self["hint"].setText(_("Yellow — retry · Back — return to the channel list"))
         if parentalControl.isServicePlayable(eServiceReference(self.ref), callback=allowed, session=self.session):
             allowed()
 
@@ -116,8 +122,8 @@ class BouquetArchiveScreen(Screen):
         if self.closed:
             return
         problem = ui_api.problem(failure)
-        self["status"].setText("Этого канала нет в плейлистах Dreaminator" if problem.kind == "missing" else problem.message)
-        self["hint"].setText("Жёлтая — повторить · Back — вернуться в список")
+        self["status"].setText(_("This channel is not in the Dreaminator playlists") if problem.kind == "missing" else problem.message)
+        self["hint"].setText(_("Yellow — retry · Back — return to the channel list"))
 
 
 def install_legacy_menu(reason, **kwargs):
@@ -151,7 +157,7 @@ def install_legacy_menu(reason, **kwargs):
             context.close()
 
         menu = context["menu"]
-        menu.setList([ChoiceEntryComponent(text=(NAME, launch))] + list(menu.list))
+        menu.setList([ChoiceEntryComponent(text=(_(NAME), launch))] + list(menu.list))
 
     init.dreaminator_archive = True
     ChannelContextMenu.__init__ = init

@@ -121,7 +121,7 @@ listed = next(s for s in api("/api/catalog/sources") if s["id"] == playlist["id"
 assert listed["type"] == "file" and listed["sections"] == ["itv"], listed
 pbase = "/api/catalog/" + playlist["id"]
 cats = api(pbase + "/categories?type=itv")
-assert [ui_api.unicode_text(c["name"]) for c in cats] == [u"Все каналы", u"Детские", u"Новости"], cats
+assert [ui_api.unicode_text(c["name"]) for c in cats] == [u"All channels", u"Детские", u"Новости"], cats
 try:
     api(pbase + "/categories?type=vod")
     kind = None
@@ -158,7 +158,7 @@ assert row["source"] == source["id"] and row["type"] == "vod" and row["hasPoster
 by_id = api(base + "/play", {"key": row["key"], "id": row["id"]})
 assert by_id["url"].startswith("https://download.blender.org/"), by_id
 assert home_rows("recent", "video")[0]["id"] == film_id, "the started film is the newest recent"
-# A favorite channel goes to the channel list "Избранное", like on the tablet.
+# A favorite channel goes to the favorites channel list, like on the tablet.
 channel = api("/api/catalog/favorites", {"id": news[0]["id"]})
 assert channel["fav"] and channel["channel"] and channel["list"], channel
 lists = [b for b in api("/api/state")["bouquets"] if b["name"] == channel["list"]]

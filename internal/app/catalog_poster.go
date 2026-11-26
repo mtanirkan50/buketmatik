@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"dreaminator/internal/fetch"
-	"errors"
+	"dreaminator/internal/i18n"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -32,7 +32,7 @@ const (
 	artworkFetchers    = 3
 )
 
-var errArtwork = errors.New("обложка недоступна")
+var errArtwork = i18n.Error("Artwork unavailable")
 
 // Artwork is a picture ready for the plugin.
 type Artwork struct {
@@ -141,7 +141,7 @@ func (a *App) CatalogPoster(ctx context.Context, id, key string) (Artwork, error
 	// Recompute credential scope at each redirect; never forward portal auth to a CDN.
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
-			return errors.New("слишком много перенаправлений")
+			return i18n.Error("Too many redirects")
 		}
 		req.Header.Del("Authorization")
 		req.Header.Del("Cookie")

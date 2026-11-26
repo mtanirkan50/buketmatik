@@ -16,6 +16,7 @@ import (
 	"dreaminator/internal/enigma"
 	"dreaminator/internal/epg"
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 )
 
 func (a *App) webif(s Settings) enigma.WebIf {
@@ -46,11 +47,12 @@ func (a *App) Apply(ctx context.Context) error {
 	seq := a.seq
 	bouquets := a.buildBouquets()
 	s := a.st.Settings
+	player := a.playerType(s)
 	a.mu.Unlock()
 
-	err := enigma.WriteBouquets(a.cfg.E2Dir, s.ServiceType, bouquets, s.BouquetsOnTop)
+	err := enigma.WriteBouquets(a.cfg.E2Dir, player, bouquets, s.BouquetsOnTop)
 	if err != nil {
-		err = fmt.Errorf("не удалось записать списки: %w", err)
+		err = fmt.Errorf(i18n.T("Could not write the lists: %w"), err)
 	} else if w := a.webif(s); w.Enabled() {
 		err = w.ReloadBouquets(ctx)
 	}
@@ -62,6 +64,7 @@ func (a *App) Apply(ctx context.Context) error {
 	} else {
 		a.st.LastApplyError = ""
 		a.st.LastApply = &now
+		a.writtenType = player
 		if a.seq == seq {
 			a.st.Dirty = false
 		}
@@ -92,7 +95,7 @@ func (a *App) Zap(ctx context.Context, sourceID, channelID string) error {
 	if ch == nil {
 		return ErrNotFound
 	}
-	return a.webif(s).Zap(ctx, enigma.ServiceRef(s.ServiceType, svc))
+	return a.webif(s).Zap(ctx, enigma.ServiceRef(a.playerType(s), svc))
 }
 
 type BoxView struct {
@@ -254,7 +257,7 @@ func (a *App) RebuildEPG(ctx context.Context, force bool) error {
 	defer a.mu.Unlock()
 	if err != nil {
 		status.Error = err.Error()
-		a.log.Printf("программа передач: %v", err)
+		a.log.Printf("guide: %v", err)
 	}
 	a.st.EPG = status
 	a.save()
@@ -321,7 +324,7 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 		if j.Stalker != "" {
 			n, err := a.stalkerGuide(ctx, j.Stalker, fmt.Sprintf("s%d.", i), wants, bw, mapping, matched)
 			if err != nil {
-				problems = append(problems, "портал Stalker: "+err.Error())
+				problems = append(problems, i18n.T("Stalker portal: %v", err))
 			}
 			status.Programmes += n
 			continue
@@ -333,7 +336,7 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 			if len(wants) > 0 {
 				problems = append(problems, fmt.Sprintf("%s: %v", hostOf(j.URL), err))
 			} else {
-				a.log.Printf("программа передач для каталога: %s: %v", hostOf(j.URL), err)
+				a.log.Printf("guide for the catalog: %s: %v", hostOf(j.URL), err)
 			}
 		}
 		rc, err := fetch.Open(ctx, a.fetchOptions(s, 20*time.Minute), j.URL)
@@ -382,18 +385,19 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 		}
 	}
 	if err := a.writeGuideMap(byGuide); err != nil {
-		a.log.Printf("программа передач: не удалось сохранить соответствие каналов: %v", err)
+		a.log.Printf("guide: could not save the channel mapping: %v", err)
 	}
 	a.keepPlaylistProgrammes(index.Builder, index.Refs, failedIndex)
 	a.archiveBuilt(archive, now) // before guideBuilt replaces the live indexes it reads
 	a.guideBuilt(index.Builder.Build(), index.Refs)
 
-	if err := enigma.WriteEPGImport(a.cfg.EPGImportDir, a.cfg.PublicURL+"/epg.xml", a.epgImportMapping(mapping, s.ServiceType)); err != nil {
+	// The guide must name the same service references as the bouquets.
+	if err := enigma.WriteEPGImport(a.cfg.EPGImportDir, a.cfg.PublicURL+"/epg.xml", a.epgImportMapping(mapping, a.playerType(s))); err != nil {
 		problems = append(problems, err.Error())
 	} else if err := enigma.EnableEPGImportSource(ctx, a.cfg.EPGImportDir); err != nil {
-		a.log.Printf("не удалось включить источник в EPGImport: %v", err)
+		a.log.Printf("could not enable the source in EPGImport: %v", err)
 	}
-	a.log.Printf("программа передач: %d из %d каналов, %d передач; в каталоге ещё %d каналов плейлистов", status.Matched, status.Wanted, status.Programmes, len(index.Refs))
+	a.log.Printf("guide: %d of %d channels, %d programmes; %d more playlist channels in the catalog", status.Matched, status.Wanted, status.Programmes, len(index.Refs))
 	if len(problems) > 0 {
 		return status, errors.New(strings.Join(problems, "; "))
 	}
@@ -434,6 +438,10 @@ func (a *App) scheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
+			a.checkPlayer(ctx)
+			a.mu.Lock()
+			a.localizeFavoritesLocked() // the menu language may have changed
+			a.mu.Unlock()
 			a.mu.Lock()
 			last, hour := a.st.LastAutoRefresh, a.st.Settings.RefreshHour
 			a.mu.Unlock()
@@ -457,7 +465,7 @@ func (a *App) autoRefresh(ctx context.Context) {
 	if len(ids) == 0 {
 		return
 	}
-	a.log.Printf("ночное обновление: %d плейлистов", len(ids))
+	a.log.Printf("nightly refresh: %d playlists", len(ids))
 	for _, id := range ids {
 		a.RefreshSource(ctx, id)
 	}
@@ -467,7 +475,7 @@ func (a *App) autoRefresh(ctx context.Context) {
 	// Stream URLs may have changed; push them so the TV keeps working.
 	if dirty {
 		if err := a.Apply(ctx); err != nil {
-			a.log.Printf("ночное обновление: %v", err)
+			a.log.Printf("nightly refresh: %v", err)
 		}
 		return
 	}

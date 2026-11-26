@@ -35,8 +35,9 @@ update-rc.d dreaminator defaults 95 >/dev/null 2>&1 || true
 /etc/init.d/dreaminator restart
 IP=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n1)
 echo ""
-echo "Dreaminator установлен. Откройте на планшете: http://${IP:-<адрес ресивера>}:8088"
-echo "После перезапуска интерфейса адрес и QR-код будут в меню «Плагины» → Dreaminator."
+echo "Dreaminator kuruldu. Tarayicida acin: http://${IP:-<kutu-ip>}:8088"
+echo "Kullanici adi: admin  Sifre: /etc/dreaminator/web-password dosyasinda"
+echo "Arayuz yeniden basladiktan sonra adres ve sifre Eklentiler -> Dreaminator ekraninda gorunur."
 exit 0
 `
 
@@ -57,9 +58,10 @@ exit 0
 func main() {
 	version := flag.String("version", "0.8.0-r1", "package version")
 	binary := flag.String("binary", "dist/dreaminator", "static receiver executable")
-	arch := flag.String("arch", "all", "package architecture: all (legacy DM520 MIPS) or vuuno4kse (ARMv7)")
+	arch := flag.String("arch", "all", "package architecture: all (legacy DM520 MIPS), vuuno4kse or vuzero4k (ARMv7)")
 	initScript := flag.String("init", "packaging/dreaminator.init", "init script")
 	pluginDir := flag.String("plugins", "plugin", "directory of the Enigma2 plugin folders")
+	configExample := flag.String("config-example", "packaging/config.xml.example", "config.xml template shipped as /etc/dreaminator/config.xml.example")
 	out := flag.String("out", "dist/dreaminator.ipk", "output file")
 	flag.Parse()
 
@@ -74,15 +76,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// A Windows checkout can turn LF into CRLF; /bin/sh on the box then fails
+	// on the "#!/bin/sh\r" line and the service never starts.
+	if bytes.Contains(initData, []byte("\r")) {
+		log.Fatalf("%s has CRLF line endings; check it out with LF (see .gitattributes)", *initScript)
+	}
 
-	control := fmt.Sprintf(`Package: dreaminator
-Version: %s
-Architecture: %s
-Maintainer: Dreaminator
-Section: extra
-Priority: optional
-Description: Плейлисты IPTV и избранное для Enigma2 с планшета (веб-интерфейс на порту 8088)
-`, *version, *arch)
+	control := controlFile(*version, *arch)
 
 	controlTar := tarGz([]entry{
 		{name: "./", mode: 0o755},
@@ -111,6 +111,14 @@ Description: Плейлисты IPTV и избранное для Enigma2 с п�
 		}
 		data = append(data, entry{name: "./usr/share/doc/dreaminator/" + name, mode: 0o644, data: notice})
 	}
+	// The config.xml template sits where the real file goes; Dreaminator only
+	// reads /etc/dreaminator/config.xml, so the example changes nothing.
+	example, err := os.ReadFile(*configExample)
+	if err != nil {
+		log.Fatal(err)
+	}
+	data = append(data, entry{name: "./etc/dreaminator/", mode: 0o755},
+		entry{name: "./etc/dreaminator/config.xml.example", mode: 0o644, data: example})
 	for _, dir := range []string{"./usr/lib/", "./usr/lib/enigma2/", "./usr/lib/enigma2/python/",
 		"./usr/lib/enigma2/python/Plugins/", extensionsDest} {
 		data = append(data, entry{name: dir, mode: 0o755})
@@ -147,6 +155,30 @@ Description: Плейлисты IPTV и избранное для Enigma2 с п�
 	fmt.Printf("%s (%d KB)\n", *out, ar.Len()/1024)
 }
 
+// recommends are installed by opkg together with the package, from the
+// receiver's own feed: ServiceApp (players 5001/5002 for config.xml's
+// <streamtype>) and EPGImport (the programme guide). They are built for each
+// image, so they cannot be bundled; as recommendations a feed without them
+// only prints a notice and the package still installs (Dreaminator then
+// falls back to the 4097 player). Both openATV and VTi use these names.
+var recommends = map[string]string{
+	"vuzero4k": "enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport",
+}
+
+func controlFile(version, arch string) string {
+	c := fmt.Sprintf(`Package: dreaminator
+Version: %s
+Architecture: %s
+Maintainer: Dreaminator
+Section: extra
+Priority: optional
+`, version, arch)
+	if r := recommends[arch]; r != "" {
+		c += "Recommends: " + r + "\n"
+	}
+	return c + "Description: IPTV playlists, Stalker portals and bouquets for Enigma2 (web interface on port 8088)\n"
+}
+
 // The historical "all" package is MIPS, despite its architecture label. Keep
 // that contract for the DM520, but do not allow ARM and MIPS to be mixed up.
 func validateBinary(data []byte, arch string) error {
@@ -154,7 +186,7 @@ func validateBinary(data []byte, arch string) error {
 	switch arch {
 	case "all":
 		machine = elf.EM_MIPS
-	case "vuuno4kse":
+	case "vuuno4kse", "vuzero4k":
 		machine = elf.EM_ARM
 	default:
 		return fmt.Errorf("unsupported package architecture %q", arch)

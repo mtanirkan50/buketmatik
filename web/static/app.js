@@ -51,32 +51,74 @@ const ICONS = {
 };
 
 function icon(name) {
-  const t = document.createElement('template');
-  t.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-  return t.content.firstChild;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  return tpl.content.firstChild;
 }
 
 const spinner = () => h('span', { class: 'spinner', 'aria-hidden': 'true' });
 
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  const word = m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
-  return `${n} ${word}`;
+// ---------------------------------------------------------------- i18n
+
+// English is written in the code. Turkish and German come from
+// i18n/<lang>.json, keyed by the English text; counted phrases are keyed by
+// their English "other" form and hold {"one": …, "other": …} (or one string
+// for both). The language follows the receiver (GET /api/lang).
+const LOCALES = { en: 'en-GB', tr: 'tr-TR', de: 'de-DE' };
+let lang = 'en';
+let catalog = {};
+
+const fill = (text, vars) => (vars ? text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : text);
+
+const lookup = (text) => (typeof catalog[text] === 'string' && catalog[text] ? catalog[text] : text);
+
+function t(text, vars) {
+  return fill(lookup(text), vars);
 }
-const channelsWord = (n) => plural(n, 'канал', 'канала', 'каналов');
+
+function tn(n, one, other, vars) {
+  const v = catalog[other];
+  const form = typeof v === 'string' ? v : v && typeof v === 'object' ? (n === 1 && v.one) || v.other : '';
+  return fill(form || (n === 1 ? one : other), { n, ...vars });
+}
+
+// Like t(), but placeholders may be DOM nodes: returns children for h().
+function tx(text, nodes) {
+  return lookup(text).split(/(\{\w+\})/).filter(Boolean)
+    .map((part) => { const m = /^\{(\w+)\}$/.exec(part); return m && m[1] in nodes ? nodes[m[1]] : part; });
+}
+
+async function loadLanguage() {
+  try {
+    const res = await fetch('/api/lang');
+    const info = res.ok ? await res.json() : {};
+    const want = info.lang;
+    const known = !Array.isArray(info.languages) || info.languages.includes(want);
+    if (want && want !== 'en' && known && /^[a-z]{2,3}$/.test(want)) {
+      const cat = await fetch(`i18n/${want}.json`);
+      const data = cat.ok ? await cat.json() : null;
+      if (data && typeof data === 'object' && !Array.isArray(data)) { catalog = data; lang = want; }
+    }
+  } catch { /* no language info or catalog: stay in English */ }
+  document.documentElement.lang = lang;
+}
+
+const locale = () => LOCALES[lang] || 'en-GB';
+const num = (x, digits = 1) => x.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const channelsWord = (n) => tn(n, '{n} channel', '{n} channels');
 
 function when(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   const diff = (Date.now() - d) / 60000;
-  if (diff < 1) return 'только что';
-  if (diff < 60) return `${Math.round(diff)} мин назад`;
-  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (diff < 1) return t('just now');
+  if (diff < 60) return t('{n} min ago', { n: Math.round(diff) });
+  const time = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   const today = new Date();
   const yesterday = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return `сегодня в ${time}`;
-  if (d.toDateString() === yesterday.toDateString()) return `вчера в ${time}`;
-  return `${d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в ${time}`;
+  if (d.toDateString() === today.toDateString()) return t('today at {time}', { time });
+  if (d.toDateString() === yesterday.toDateString()) return t('yesterday at {time}', { time });
+  return t('{date} at {time}', { date: d.toLocaleDateString(locale(), { day: 'numeric', month: 'long' }), time });
 }
 
 const store = {
@@ -96,7 +138,7 @@ async function sendRequest(method, path, body) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not json */ }
   if (!res.ok) {
-    const err = new Error((data && data.error) || `Ошибка ${res.status}`);
+    const err = new Error((data && data.error) || t('Error {status}', { status: res.status }));
     err.status = res.status;
     err.json = data != null; // false: no such route on this receiver
     throw err;
@@ -126,7 +168,7 @@ async function upload(path, fields, file) {
   form.append('file', file, file.name);
   const res = await fetch(path, { method: 'POST', body: form });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && data.error) || `Ошибка ${res.status}`);
+  if (!res.ok) throw new Error((data && data.error) || t('Error {status}', { status: res.status }));
   return data;
 }
 
@@ -138,7 +180,7 @@ const api = {
   reorderBouquet: (id, ids) => queueBouquetWrite(async () => {
     const state = await sendRequest('GET', '/api/state');
     const bouquet = state.bouquets.find(b => b.id === id);
-    if (!bouquet) throw new Error('Список не найден');
+    if (!bouquet) throw new Error(t('List not found'));
     const positions = new Map(ids.map((key, index) => [key, index]));
     const rank = c => positions.get(`${c.source}/${c.id}`) ?? ids.length;
     // Reorder current membership so stale rows cannot undo removals or additions.
@@ -197,13 +239,13 @@ async function pollBox() {
   try {
     const box = await api.get('/api/box');
     if (box.ok) {
-      const what = box.standby ? 'в режиме ожидания' : box.current ? `сейчас: ${box.current}` : 'на связи';
-      el.replaceChildren(h('i', { class: 'dot ok' }), h('span', {}, `Ресивер ${what}`));
+      const what = box.standby ? t('Receiver in standby') : box.current ? t('Now playing: {channel}', { channel: box.current }) : t('Receiver online');
+      el.replaceChildren(h('i', { class: 'dot ok' }), h('span', {}, what));
     } else {
-      el.replaceChildren(h('i', { class: 'dot bad' }), h('span', { title: box.error }, 'Нет связи с ресивером'));
+      el.replaceChildren(h('i', { class: 'dot bad' }), h('span', { title: box.error }, t('No connection to the receiver')));
     }
   } catch {
-    el.replaceChildren(h('i', { class: 'dot bad' }), h('span', {}, 'Нет связи с Dreaminator'));
+    el.replaceChildren(h('i', { class: 'dot bad' }), h('span', {}, t('No connection to Dreaminator')));
   }
   setTimeout(pollBox, 20000);
 }
@@ -212,11 +254,11 @@ async function pollBox() {
 
 let toastTimer;
 function toast(msg, kind = '') {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.className = `toast show ${kind}`;
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'toast'; }, kind === 'error' ? 5000 : 2600);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, kind === 'error' ? 5000 : 2600);
 }
 const fail = (e) => toast(e.message || String(e), 'error');
 
@@ -224,14 +266,14 @@ function renderChrome() {
   const bar = $('#applybar');
   if (!S) return;
   if (S.dirty) {
-    const btn = h('button', { class: 'btn btn-good btn-lg', onclick: () => applyNow(btn) }, icon('send'), 'Отправить на ТВ');
+    const btn = h('button', { class: 'btn btn-good btn-lg', onclick: () => applyNow(btn) }, icon('send'), t('Send to TV'));
     bar.replaceChildren(h('div', { class: 'applybar' },
-      h('div', { class: 'applybar-text' }, h('strong', {}, 'Есть изменения'), h('span', {}, 'Отправьте их — или они уйдут сами: ночью с обновлением плейлистов или когда на ТВ закроют каталог после правки «Избранного»')),
+      h('div', { class: 'applybar-text' }, h('strong', {}, t('Unsent changes')), h('span', {}, t('Send them now, or they go out automatically: overnight with the playlist update, or when the catalog on the TV is closed after editing Favorites.'))),
       btn));
   } else if (S.lastApplyError) {
-    const btn = h('button', { class: 'btn btn-lg', onclick: () => applyNow(btn) }, icon('refresh'), 'Повторить');
+    const btn = h('button', { class: 'btn btn-lg', onclick: () => applyNow(btn) }, icon('refresh'), t('Retry'));
     bar.replaceChildren(h('div', { class: 'applybar error' },
-      h('div', { class: 'applybar-text' }, h('strong', {}, 'Не получилось отправить на ТВ'), h('span', {}, S.lastApplyError)),
+      h('div', { class: 'applybar-text' }, h('strong', {}, t('Could not send to TV')), h('span', {}, S.lastApplyError)),
       btn));
   } else {
     bar.replaceChildren();
@@ -240,10 +282,10 @@ function renderChrome() {
 
 async function applyNow(btn) {
   btn.disabled = true;
-  btn.replaceChildren(spinner(), 'Отправляем…');
+  btn.replaceChildren(spinner(), t('Sending…'));
   try {
     await api.post('/api/apply');
-    toast('Готово! Списки обновлены на телевизоре');
+    toast(t('Done! Lists updated on the TV'));
   } catch (e) {
     fail(e);
   }
@@ -275,7 +317,7 @@ function openModal(title, body, actions, onClose) {
   const overlay = h('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
     h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h('div', { class: 'modal-head' }, h('h2', {}, title),
-        h('button', { class: 'icon-btn', 'aria-label': 'Закрыть', onclick: close }, icon('x'))),
+        h('button', { class: 'icon-btn', 'aria-label': t('Close'), onclick: close }, icon('x'))),
       body,
       actions && h('div', { class: 'modal-actions' }, actions)));
   document.addEventListener('keydown', onKey);
@@ -284,24 +326,24 @@ function openModal(title, body, actions, onClose) {
   return close;
 }
 
-function confirmDialog(title, text, okText = 'Удалить') {
+function confirmDialog(title, text, okText = t('Delete')) {
   return new Promise((resolve) => {
     let answer = false;
     const close = openModal(title, h('p', {}, text), [
-      h('button', { class: 'btn', onclick: () => close() }, 'Отмена'),
+      h('button', { class: 'btn', onclick: () => close() }, t('Cancel')),
       h('button', { class: 'btn btn-danger solid', onclick: () => { answer = true; close(); } }, okText),
     ], () => resolve(answer));
   });
 }
 
-function promptDialog(title, label, value = '', okText = 'Сохранить') {
+function promptDialog(title, label, value = '', okText = t('Save')) {
   return new Promise((resolve) => {
     let answer = null;
     const input = h('input', { type: 'text', value, autocomplete: 'off' });
     const submit = () => { if (input.value.trim()) { answer = input.value.trim(); close(); } };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     const close = openModal(title, h('div', { class: 'field' }, h('label', {}, label), input), [
-      h('button', { class: 'btn', onclick: () => close() }, 'Отмена'),
+      h('button', { class: 'btn', onclick: () => close() }, t('Cancel')),
       h('button', { class: 'btn btn-primary', onclick: submit }, okText),
     ], () => resolve(answer));
     setTimeout(() => input.focus(), 50);
@@ -386,7 +428,7 @@ function makeSortable(list, onDone) {
   });
 }
 
-const grip = () => h('button', { type: 'button', class: 'icon-btn grip', 'aria-label': 'Изменить порядок', title: 'Перетащите или используйте стрелки вверх и вниз' }, icon('grip'));
+const grip = () => h('button', { type: 'button', class: 'icon-btn grip', 'aria-label': t('Reorder'), title: t('Drag, or use the up and down arrow keys') }, icon('grip'));
 
 function logo(ch) {
   const initials = (ch.name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean)
@@ -429,7 +471,7 @@ async function render() {
       default: el = await viewChannels(rest[0], rest[1]);
     }
   } catch (e) {
-    el = emptyState('Что-то пошло не так', e.message, h('button', { class: 'btn', onclick: render }, 'Повторить'));
+    el = emptyState(t('Something went wrong'), e.message, h('button', { class: 'btn', onclick: render }, t('Retry')));
   }
   if (token !== renderToken) return;
   $('#view').replaceChildren(el);
@@ -443,9 +485,9 @@ async function render() {
 
 async function viewChannels(sourceId, group) {
   if (!S.sources.length) {
-    return emptyState('Пока нет ни одного плейлиста',
-      'Добавьте ссылку на плейлист M3U или данные Xtream — каналы появятся здесь.',
-      h('button', { class: 'btn btn-primary btn-lg', onclick: () => go('sources', 'new') }, icon('plus'), 'Добавить плейлист'));
+    return emptyState(t('No playlists yet'),
+      t('Add an M3U playlist link or Xtream login details, and the channels will show up here.'),
+      h('button', { class: 'btn btn-primary btn-lg', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist')));
   }
   const src = S.sources.find((s) => s.id === sourceId) || S.sources[0];
   const content = h('div', {});
@@ -456,12 +498,12 @@ async function viewChannels(sourceId, group) {
     try {
       el = ui.q.trim() ? await searchResults(ui.q.trim()) : group ? await groupChannels(src, group) : await groupGrid(src);
     } catch (e) {
-      el = emptyState('Не удалось загрузить каналы', e.message);
+      el = emptyState(t('Could not load channels'), e.message);
     }
     if (my === token) content.replaceChildren(el);
   };
 
-  const input = h('input', { type: 'search', placeholder: 'Поиск канала', value: ui.q, 'aria-label': 'Поиск канала' });
+  const input = h('input', { type: 'search', placeholder: t('Search channels'), value: ui.q, 'aria-label': t('Search channels') });
   let timer;
   input.addEventListener('input', () => {
     clearTimeout(timer);
@@ -482,9 +524,9 @@ async function viewChannels(sourceId, group) {
 
 function targetPicker() {
   const current = targetBouquet();
-  const select = h('select', { 'aria-label': 'В какой список добавлять каналы' },
+  const select = h('select', { 'aria-label': t('List to add channels to') },
     S.bouquets.map((b) => h('option', { value: b.id, selected: current && b.id === current.id }, `${b.name} · ${b.channels.length}`)),
-    h('option', { value: '__new' }, '+ Новый список…'));
+    h('option', { value: '__new' }, t('+ New list…')));
   select.addEventListener('change', async () => {
     if (select.value === '__new') {
       const b = await createBouquetFlow();
@@ -494,7 +536,7 @@ function targetPicker() {
     }
     render();
   });
-  return h('label', { class: 'target' }, h('span', { class: 'target-label' }, 'Добавлять в'), select);
+  return h('label', { class: 'target' }, h('span', { class: 'target-label' }, t('Add to')), select);
 }
 
 function updatePickerCounts() {
@@ -509,9 +551,9 @@ function updatePickerCounts() {
 async function groupGrid(src) {
   const groups = await api.get(`/api/sources/${src.id}/groups`);
   if (!groups.length) {
-    if (src.refreshing) return h('div', { class: 'loading' }, spinner(), ' Загружаем каналы…');
-    return emptyState('Каналов пока нет', src.error || 'Плейлист ещё не загружен.',
-      h('button', { class: 'btn', onclick: () => go('sources') }, 'К плейлистам'));
+    if (src.refreshing) return h('div', { class: 'loading' }, spinner(), ' ', t('Loading channels…'));
+    return emptyState(t('No channels yet'), src.error || t('The playlist has not loaded yet.'),
+      h('button', { class: 'btn', onclick: () => go('sources') }, t('Go to playlists')));
   }
   return h('div', { class: 'groups' }, groups.map((g) =>
     h('button', { class: 'group', onclick: () => go('channels', src.id, g.name) },
@@ -528,7 +570,7 @@ async function groupChannels(src, group) {
     try {
       await api.post(`/api/bouquets/${b.id}/channels`, { add: page.items.map(refOf) });
       await refreshState(false);
-      toast(`Группа добавлена в «${b.name}»`);
+      toast(t('Group added to “{name}”', { name: b.name }));
       render();
     } catch (e) { fail(e); }
   };
@@ -537,23 +579,28 @@ async function groupChannels(src, group) {
       const b = await api.post('/api/bouquets', { name: group, channels: page.items.map(refOf) });
       setTarget(b.id);
       await refreshState(false);
-      toast(`Создан список «${group}»`);
+      toast(t('List “{name}” created', { name: group }));
       render();
     } catch (e) { fail(e); }
   };
+  // A group config.xml already turned into its own list: a second one would
+  // only duplicate it on the TV.
+  const autoList = S.bouquets.find((b) => b.autoSource === src.id && b.autoGroup === group);
   return h('div', {},
     h('div', { class: 'view-head' },
-      h('button', { class: 'icon-btn back', 'aria-label': 'Все группы', onclick: () => go('channels', src.id) }, icon('back')),
+      h('button', { class: 'icon-btn back', 'aria-label': t('All groups'), onclick: () => go('channels', src.id) }, icon('back')),
       h('h1', {}, group), h('span', { class: 'count' }, page.total)),
     h('div', { class: 'group-actions' },
-      h('button', { class: 'btn btn-sm', onclick: addAll }, icon('plus'), target ? `Все в «${target.name}»` : 'Добавить все'),
-      h('button', { class: 'btn btn-sm', onclick: asList }, icon('list'), 'Сделать отдельным списком')),
+      h('button', { class: 'btn btn-sm', onclick: addAll }, icon('plus'), target ? t('Add all to “{name}”', { name: target.name }) : t('Add all')),
+      autoList
+        ? h('button', { class: 'btn btn-sm', onclick: () => go('lists', autoList.id) }, icon('list'), t('Already a list: “{name}”', { name: autoList.name }))
+        : h('button', { class: 'btn btn-sm', onclick: asList }, icon('list'), t('Make it a separate list'))),
     channelList(page, false));
 }
 
 async function searchResults(q) {
   const page = await api.get(`/api/channels?q=${encodeURIComponent(q)}&limit=300`);
-  if (!page.items.length) return emptyState('Ничего не нашлось', `Нет каналов, похожих на «${q}».`);
+  if (!page.items.length) return emptyState(t('Nothing found'), t('No channels match “{query}”.', { query: q }));
   return channelList(page, true);
 }
 
@@ -561,7 +608,7 @@ function channelList(page, showGroup) {
   const srcName = (id) => (S.sources.find((s) => s.id === id) || {}).name || '';
   return h('div', {},
     h('div', { class: 'list' }, page.items.map((ch) => channelRow(ch, showGroup && `${ch.group}${S.sources.length > 1 ? ' · ' + srcName(ch.source) : ''}`))),
-    page.total > page.items.length && h('p', { class: 'more' }, `Показаны первые ${page.items.length} из ${page.total}. Уточните поиск.`));
+    page.total > page.items.length && h('p', { class: 'more' }, t('Showing the first {shown} of {total}. Refine your search.', { shown: page.items.length, total: page.total })));
 }
 
 function starButton(ch) {
@@ -569,7 +616,7 @@ function starButton(ch) {
   const paint = () => {
     const on = inBouquet(targetBouquet(), ch);
     btn.classList.toggle('on', on);
-    btn.setAttribute('aria-label', `${on ? 'Убрать из списка' : 'Добавить в список'}: ${ch.name}`);
+    btn.setAttribute('aria-label', on ? t('Remove from list: {name}', { name: ch.name }) : t('Add to list: {name}', { name: ch.name }));
     btn.setAttribute('aria-pressed', String(on));
     btn.replaceChildren(icon(on ? 'starFill' : 'star'));
   };
@@ -583,7 +630,7 @@ function starButton(ch) {
       await refreshState(false);
       paint();
       updatePickerCounts();
-      toast(had ? `Убрано из «${b.name}»` : `Добавлено в «${b.name}»`);
+      toast(had ? t('Removed from “{name}”', { name: b.name }) : t('Added to “{name}”', { name: b.name }));
     } catch (e) { fail(e); }
   });
   paint();
@@ -610,14 +657,14 @@ function channelActions(ch, remove) {
   const fullLabel = (text) => h('span', { class: 'channel-action-full' }, text);
   const menu = h('div', { class: 'channel-secondary',
     popover: compact ? 'auto' : null, id: compact ? `channel-menu-${++channelMenuID}` : null,
-    role: compact ? 'group' : null, 'aria-label': compact ? `Действия: ${ch.name}` : null },
-    !ch.missing && h('button', { class: 'btn btn-sm btn-ghost', onclick: () => zap(ch), 'aria-label': `Включить ${ch.name} на телевизоре` },
-      icon('play'), h('span', { class: 'channel-action-short' }, 'На ТВ'), fullLabel('Включить на ТВ')),
-    !ch.missing && h('button', { class: 'icon-btn', title: 'Проверить поток', 'aria-label': `Проверить поток ${ch.name}`, onclick: () => probeDialog(ch) },
-      icon('pulse'), fullLabel('Проверить поток')),
-    remove && h('button', { class: 'icon-btn danger', 'aria-label': `Убрать ${ch.name}`, onclick: remove }, icon('x'), fullLabel('Убрать из списка')));
+    role: compact ? 'group' : null, 'aria-label': compact ? t('Actions: {name}', { name: ch.name }) : null },
+    !ch.missing && h('button', { class: 'btn btn-sm btn-ghost', onclick: () => zap(ch), 'aria-label': t('Play {name} on the TV', { name: ch.name }) },
+      icon('play'), h('span', { class: 'channel-action-short' }, t('On TV')), fullLabel(t('Play on TV'))),
+    !ch.missing && h('button', { class: 'icon-btn', title: t('Check stream'), 'aria-label': t('Check stream: {name}', { name: ch.name }), onclick: () => probeDialog(ch) },
+      icon('pulse'), fullLabel(t('Check stream'))),
+    remove && h('button', { class: 'icon-btn danger', 'aria-label': t('Remove {name}', { name: ch.name }), onclick: remove }, icon('x'), fullLabel(t('Remove from list'))));
   const more = compact && h('button', { class: 'icon-btn channel-menu-toggle', type: 'button',
-    popovertarget: menu.id, 'aria-label': `Действия: ${ch.name}`, 'aria-expanded': 'false', onclick: (e) => {
+    popovertarget: menu.id, 'aria-label': t('Actions: {name}', { name: ch.name }), 'aria-expanded': 'false', onclick: (e) => {
       e.preventDefault();
       if (menu.matches(':popover-open')) { menu.hidePopover(); return; }
       menu.showPopover();
@@ -642,9 +689,9 @@ function channelActions(ch, remove) {
 
 async function probeDialog(ch) {
   const body = h('div', {},
-    h('div', { class: 'loading' }, spinner(), ` Проверяю «${ch.name}»…`),
-    h('p', { class: 'hint' }, 'Займёт до 15 секунд. На это время проверка занимает одно подключение к провайдеру.'));
-  const close = openModal('Проверка канала', body, [h('button', { class: 'btn', onclick: () => close() }, 'Закрыть')]);
+    h('div', { class: 'loading' }, spinner(), ' ', t('Checking “{name}”…', { name: ch.name })),
+    h('p', { class: 'hint' }, t('Takes up to 15 seconds. While it runs, the check uses one of your provider connections.')));
+  const close = openModal(t('Channel check'), body, [h('button', { class: 'btn', onclick: () => close() }, t('Close'))]);
   try {
     const r = await api.post('/api/probe', { source: ch.source, id: ch.id });
     body.replaceChildren(probeView(ch, r));
@@ -657,21 +704,21 @@ function probeView(ch, r) {
   const row = (label, value) => value && h('div', { class: 'kv' }, h('span', { class: 'kv-label' }, label), h('span', {}, value));
   return h('div', {},
     r.ok
-      ? h('div', { class: 'status-line ok big' }, icon('check'), `«${ch.name}» открывается`)
-      : h('div', { class: 'form-error' }, r.error || 'Поток не открылся'),
+      ? h('div', { class: 'status-line ok big' }, icon('check'), t('“{name}” is working', { name: ch.name }))
+      : h('div', { class: 'form-error' }, r.error || t('The stream did not open')),
     h('div', { class: 'kv-list' },
-      row('Ответ сервера', r.firstByteMs ? `${(r.firstByteMs / 1000).toFixed(1)} с` : ''),
-      row('Формат', r.format),
-      row('Видео', r.video),
-      row('Звук', (r.audio || []).join(', ')),
-      row('Скорость загрузки', r.mbps ? `${r.mbps.toFixed(1)} Мбит/с` : ''),
-      row('Сервер', r.host)),
+      row(t('Server response'), r.firstByteMs ? t('{seconds} s', { seconds: num(r.firstByteMs / 1000) }) : ''),
+      row(t('Format'), r.format),
+      row(t('Video'), r.video),
+      row(t('Audio'), (r.audio || []).join(', ')),
+      row(t('Download speed'), r.mbps ? `${num(r.mbps)} Mbit/s` : ''),
+      row(t('Server'), r.host)),
     (r.warnings || []).map((w) => h('div', { class: 'warn-box' }, icon('alert'), w)),
-    r.ok && !(r.warnings || []).length && h('p', { class: 'hint', style: 'margin-top:12px' }, 'Всё в порядке: ресивер должен показать этот канал.'));
+    r.ok && !(r.warnings || []).length && h('p', { class: 'hint', style: 'margin-top:12px' }, t('All good: the receiver should play this channel.')));
 }
 
 async function zap(ch) {
-  toast(`Включаю «${ch.name}» на телевизоре…`);
+  toast(t('Playing “{name}” on the TV…', { name: ch.name }));
   try {
     await api.post('/api/zap', { source: ch.source, id: ch.id });
   } catch (e) { fail(e); }
@@ -680,44 +727,52 @@ async function zap(ch) {
 // ---------------------------------------------------------------- bouquets
 
 async function createBouquetFlow() {
-  const name = await promptDialog('Новый список', 'Как назвать список на телевизоре?', '', 'Создать');
+  const name = await promptDialog(t('New list'), t('Name of the list on the TV'), '', t('Create'));
   if (!name) return null;
   try {
     const b = await api.post('/api/bouquets', { name, channels: [] });
     await refreshState(false);
-    toast(`Список «${name}» создан`);
+    toast(t('List “{name}” created', { name }));
     return S.bouquets.find((x) => x.id === b.id) || null;
   } catch (e) { fail(e); return null; }
 }
 
 async function renameBouquet(b) {
-  const name = await promptDialog('Переименовать список', 'Новое название', b.name);
+  const name = await promptDialog(t('Rename list'), t('New name'), b.name);
   if (!name || name === b.name) return;
   try { await api.put(`/api/bouquets/${b.id}`, { name }); await refreshState(); } catch (e) { fail(e); }
 }
 
 // Resolves to true once the list is deleted.
 async function deleteBouquet(b) {
-  if (!await confirmDialog('Удалить список?', `Список «${b.name}» пропадёт с телевизора после отправки. Каналы в плейлисте останутся.`)) return false;
+  if (!await confirmDialog(t('Delete list?'), t('The list “{name}” disappears from the TV after the next send. The channels stay in the playlist.', { name: b.name }))) return false;
   try { await api.del(`/api/bouquets/${b.id}`); await refreshState(false); return true; } catch (e) { fail(e); return false; }
 }
 
-const receiver = receiverUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, emptyState, plural });
+const receiver = receiverUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, emptyState, t, tn });
+
+// Lists that config.xml keeps in step with a provider group: their content
+// comes from the provider, so they are marked and not renamed or deleted here.
+function autoListHint(b) {
+  const src = S.sources.find((s) => s.id === b.autoSource);
+  return t('Kept up to date automatically from “{source}” (config.xml); changes made here are replaced at the next refresh.', { source: src ? src.name : '' });
+}
 
 async function viewBouquets() {
   const native = await receiver.list();
   const list = h('div', { class: 'cards' }, S.bouquets.map((b) => {
     const missing = b.channels.filter((c) => c.missing).length;
+    const auto = !!b.autoSource;
     return h('div', { class: 'card list-card sortable-item', 'data-id': b.id },
       grip(),
       h('button', { class: 'list-open', onclick: () => go('lists', b.id) },
         h('div', { class: 'row-main' },
-          h('div', { class: 'row-title' }, b.name),
-          h('div', { class: 'row-sub' }, b.channels.length ? channelsWord(b.channels.length) : 'пустой — на ТВ не показывается',
-            missing ? ` · ${missing} недоступно` : '')),
+          h('div', { class: 'row-title' }, b.name, auto && h('span', { class: 'badge' }, t('Automatic'))),
+          h('div', { class: 'row-sub' }, b.channels.length ? channelsWord(b.channels.length) : t('empty, not shown on the TV'),
+            missing ? ` · ${t('{n} unavailable', { n: missing })}` : '')),
         icon('chevron')),
-      h('button', { class: 'icon-btn', 'aria-label': `Переименовать ${b.name}`, onclick: () => renameBouquet(b) }, icon('edit')),
-      h('button', { class: 'icon-btn danger', 'aria-label': `Удалить ${b.name}`, onclick: async () => { if (await deleteBouquet(b)) render(); } }, icon('trash')));
+      !auto && h('button', { class: 'icon-btn', 'aria-label': t('Rename {name}', { name: b.name }), onclick: () => renameBouquet(b) }, icon('edit')),
+      !auto && h('button', { class: 'icon-btn danger', 'aria-label': t('Delete {name}', { name: b.name }), onclick: async () => { if (await deleteBouquet(b)) render(); } }, icon('trash')));
   }));
   makeSortable(list, async (ids) => {
     try { await api.put('/api/bouquet-order', { ids }); } catch (e) { fail(e); }
@@ -725,19 +780,19 @@ async function viewBouquets() {
   });
   const create = async () => { const b = await createBouquetFlow(); if (b) go('lists', b.id); };
   return h('section', {},
-    h('div', { class: 'view-head' }, h('h1', {}, 'Мои списки'),
+    h('div', { class: 'view-head' }, h('h1', {}, t('My lists')),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', onclick: () => native.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('tv'), 'Букеты ресивера'),
-        h('button', { class: 'btn', onclick: create }, icon('plus'), 'Новый список'))),
+        h('button', { class: 'btn', onclick: () => native.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('tv'), t('Receiver bouquets')),
+        h('button', { class: 'btn', onclick: create }, icon('plus'), t('New list')))),
     h('h2', {}, 'Dreaminator'),
-    h('p', { class: 'hint' }, 'Списки из ваших плейлистов. После изменений нажмите «Отправить на ТВ». Порядок меняется перетаскиванием за ⋮⋮.'),
-    S.bouquets.length ? list : emptyState('Списков нет', 'Создайте первый список, например «Избранное».'),
+    h('p', { class: 'hint' }, t('Lists built from your playlists. After making changes, tap “Send to TV”.'), ' ', t('Drag ⋮⋮ to change the order.')),
+    S.bouquets.length ? list : emptyState(t('No lists yet'), t('Create your first list, for example “Favorites”.')),
     native);
 }
 
 function viewBouquet(id) {
   const b = S.bouquets.find((x) => x.id === id);
-  if (!b) return emptyState('Список не найден', 'Возможно, его уже удалили.', h('button', { class: 'btn', onclick: () => go('lists') }, 'К спискам'));
+  if (!b) return emptyState(t('List not found'), t('It may have been deleted.'), h('button', { class: 'btn', onclick: () => go('lists') }, t('Back to lists')));
 
   const pick = () => { setTarget(b.id); go('channels'); };
   const removeChannel = async (c) => {
@@ -750,24 +805,27 @@ function viewBouquet(id) {
       grip(),
       logo(c),
       h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, c.name),
-        c.missing && h('div', { class: 'row-sub' }, 'Нет в плейлисте — на ТВ не попадёт')),
+        c.missing && h('div', { class: 'row-sub' }, t('Not in the playlist, will not reach the TV'))),
       channelActions(c, () => removeChannel(c)))));
   makeSortable(list, async (ids) => {
     try { await api.reorderBouquet(b.id, ids); } catch (e) { fail(e); }
     await refreshState().catch(() => {});
   });
 
+  const auto = !!b.autoSource;
   return h('section', {},
     h('div', { class: 'view-head' },
-      h('button', { class: 'icon-btn back', 'aria-label': 'Все списки', onclick: () => go('lists') }, icon('back')),
+      h('button', { class: 'icon-btn back', 'aria-label': t('All lists'), onclick: () => go('lists') }, icon('back')),
       h('h1', {}, b.name),
-      h('button', { class: 'icon-btn', 'aria-label': 'Переименовать', onclick: () => renameBouquet(b) }, icon('edit')),
-      h('button', { class: 'icon-btn danger', 'aria-label': 'Удалить список', onclick: async () => { if (await deleteBouquet(b)) go('lists'); } }, icon('trash'))),
+      auto && h('span', { class: 'badge' }, t('Automatic')),
+      !auto && h('button', { class: 'icon-btn', 'aria-label': t('Rename'), onclick: () => renameBouquet(b) }, icon('edit')),
+      !auto && h('button', { class: 'icon-btn danger', 'aria-label': t('Delete list'), onclick: async () => { if (await deleteBouquet(b)) go('lists'); } }, icon('trash'))),
+    auto && h('p', { class: 'hint' }, autoListHint(b)),
     b.channels.length
-      ? [h('p', { class: 'hint' }, `${channelsWord(b.channels.length)}. Порядок меняется перетаскиванием за ⋮⋮.`), list,
-        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: pick }, icon('plus'), 'Добавить каналы'))]
-      : emptyState('В списке пока пусто', 'Откройте каналы и нажмите звёздочку у тех, что нужны в этом списке.',
-        h('button', { class: 'btn btn-primary btn-lg', onclick: pick }, icon('plus'), 'Выбрать каналы')));
+      ? [h('p', { class: 'hint' }, `${channelsWord(b.channels.length)}. ${t('Drag ⋮⋮ to change the order.')}`), list,
+        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: pick }, icon('plus'), t('Add channels')))]
+      : emptyState(t('This list is empty'), t('Open Channels and tap the star next to the ones you want in this list.'),
+        h('button', { class: 'btn btn-primary btn-lg', onclick: pick }, icon('plus'), t('Choose channels'))));
 }
 
 // ---------------------------------------------------------------- sources
@@ -778,93 +836,104 @@ const detectedGuides = (s) => s.detectedEpgUrls || (s.detectedEpgUrl ? [s.detect
 // Where a source's guide comes from: the user's own links win over the ones
 // the playlist or provider advertises.
 function epgLine(s) {
-  if (s.type === 'stalker' && !s.epgUrl) return 'Программа передач с портала';
+  if (s.type === 'stalker' && !s.epgUrl) return t('Programme guide from the portal');
   const own = s.epgUrl ? s.epgUrl.split(/[,\s]+/).filter(Boolean).length : 0;
   const n = own || detectedGuides(s).length;
-  const count = n > 1 ? `: ${plural(n, 'источник', 'источника', 'источников')}, по порядку` : '';
-  if (own) return `Программа передач указана вручную${count}`;
-  if (n) return (s.type === 'xtream' ? 'Программа передач от провайдера Xtream' : 'Программа передач из плейлиста') + count;
-  if (s.updatedAt && s.type !== 'xtream') return 'В плейлисте нет ссылки на программу передач — её можно указать в «Изменить»';
-  return 'Программа передач не указана';
+  const count = n > 1 ? `: ${tn(n, '{n} source, in order', '{n} sources, in order')}` : '';
+  if (own) return t('Programme guide set manually') + count;
+  if (n) return (s.type === 'xtream' ? t('Programme guide from the Xtream provider') : t('Programme guide from the playlist')) + count;
+  if (s.updatedAt && s.type !== 'xtream') return t('The playlist has no programme guide link. You can add one under “Edit”.');
+  return t('No programme guide set');
 }
 
 function viewSources() {
   const cards = S.sources.map((s) => {
     let status;
-    if (s.refreshing) status = h('div', { class: 'status-line' }, spinner(), 'Загружаем каналы…');
+    if (s.refreshing) status = h('div', { class: 'status-line' }, spinner(), t('Loading channels…'));
     else if (s.error) status = h('div', { class: 'status-line error' }, icon('alert'), s.error);
-    else if (s.updatedAt) status = h('div', { class: 'status-line ok' }, icon('check'),
-      `${channelsWord(s.channelCount)} · ${s.type === 'file' ? 'загружен' : 'обновлён'} ${when(s.updatedAt)}`);
+    else if (s.updatedAt) {
+      const vars = { channels: channelsWord(s.channelCount), when: when(s.updatedAt) };
+      status = h('div', { class: 'status-line ok' }, icon('check'),
+        s.type === 'file' ? t('{channels} · uploaded {when}', vars) : t('{channels} · updated {when}', vars));
+    }
     const isFile = s.type === 'file';
     const refresh = async (btn) => {
       btn.disabled = true;
-      try { await api.post(`/api/sources/${s.id}/refresh`); toast(`«${s.name}» обновлён`); } catch (e) { fail(e); }
+      try { await api.post(`/api/sources/${s.id}/refresh`); toast(t('“{name}” updated', { name: s.name })); } catch (e) { fail(e); }
       refreshState().catch(() => {});
     };
     const remove = async () => {
-      if (!await confirmDialog('Удалить плейлист?', `Каналы из «${s.name}» пропадут из ваших списков.`)) return;
+      if (!await confirmDialog(t('Delete playlist?'), t('Channels from “{name}” will disappear from your lists.', { name: s.name }))) return;
       try { await api.del(`/api/sources/${s.id}`); await refreshState(); } catch (e) { fail(e); }
     };
-    const refreshBtn = h('button', { class: 'btn btn-sm', disabled: s.refreshing }, icon('refresh'), 'Обновить');
+    const refreshBtn = h('button', { class: 'btn btn-sm', disabled: s.refreshing }, icon('refresh'), t('Refresh'));
     refreshBtn.addEventListener('click', () => refresh(refreshBtn));
-    const checkBtn = h('button', { class: 'btn btn-sm' }, icon('pulse'), 'Проверить');
+    const checkBtn = h('button', { class: 'btn btn-sm' }, icon('pulse'), t('Check'));
     checkBtn.addEventListener('click', async () => {
       checkBtn.disabled = true;
-      checkBtn.replaceChildren(spinner(), 'Проверяю…');
+      checkBtn.replaceChildren(spinner(), t('Checking…'));
       try {
         const acc = await api.post(`/api/sources/${s.id}/check`);
         if (acc && acc.error) fail(new Error(acc.error));
-        else toast(`«${s.name}» проверен`);
+        else toast(t('“{name}” checked', { name: s.name }));
       } catch (e) { fail(e); }
       refreshState().catch(() => {});
     });
+    // config.xml sources make their lists themselves: no "pick and send" advice.
+    const sendHint = s.autoBouquets
+      ? t('Set up by config.xml: one list per provider group is kept up to date automatically. Changes made here are replaced when config.xml changes.')
+      : s.provisioned
+        ? `${t('Set up by config.xml: changes made here are replaced when config.xml changes.')} ${t('For a regular channel list, pick channels or groups and tap “Send to TV”.')}`
+        : t('For a regular channel list, pick channels or groups and tap “Send to TV”.');
     return h('div', { class: 'card' },
-      h('h2', {}, s.name, ' ', h('span', { class: 'badge' }, SOURCE_TYPES[s.type] || s.type)),
+      h('h2', {}, s.name, ' ', h('span', { class: 'badge' }, sourceTypeName(s.type)), s.provisioned && ' ', s.provisioned && h('span', { class: 'badge' }, 'config.xml')),
       status,
       h('div', { class: 'status-line' }, epgLine(s)),
       accountLine(s.account),
-      (s.channelCount > 0 || s.type === 'stalker') && h('p', { class: 'hint' }, s.type === 'stalker' ? 'Портал доступен в дополнении Dreaminator: Live TV, фильмы и сериалы. Для обычного списка каналов выберите каналы или группы и нажмите «Отправить на ТВ».' : 'Для обычного списка каналов выберите каналы или группы и нажмите «Отправить на ТВ».'),
-      isFile && h('div', { class: 'status-line' }, 'Сам не обновляется: если провайдер пришлёт новый файл, загрузите его сюда.'),
+      (s.channelCount > 0 || s.type === 'stalker') && h('p', { class: 'hint' }, s.type === 'stalker'
+        ? `${t('The portal is available in the Dreaminator plugin on the TV: Live TV, movies and series.')} ${sendHint}`
+        : sendHint),
+      isFile && h('div', { class: 'status-line' }, t('Does not update by itself: if your provider sends a new file, upload it here.')),
       h('div', { class: 'actions' },
-        s.channelCount > 0 && h('button', { class: 'btn btn-sm btn-primary', onclick: () => go('channels', s.id) }, icon('list'), 'Выбрать группы и каналы'),
+        s.channelCount > 0 && h('button', { class: 'btn btn-sm btn-primary', onclick: () => go('channels', s.id) }, icon('list'), t('Choose groups and channels')),
         isFile
-          ? h('button', { class: 'btn btn-sm', onclick: () => sourceForm(s) }, icon('upload'), 'Загрузить новый файл')
+          ? h('button', { class: 'btn btn-sm', onclick: () => sourceForm(s) }, icon('upload'), t('Upload new file'))
           : refreshBtn,
         checkBtn,
-        h('button', { class: 'btn btn-sm', onclick: () => sourceForm(s) }, icon('edit'), 'Изменить'),
-        h('button', { class: 'btn btn-sm btn-danger', onclick: remove }, icon('trash'), 'Удалить')));
+        h('button', { class: 'btn btn-sm', onclick: () => sourceForm(s) }, icon('edit'), t('Edit')),
+        h('button', { class: 'btn btn-sm btn-danger', onclick: remove }, icon('trash'), t('Delete'))));
   });
   return h('section', {},
-    h('div', { class: 'view-head' }, h('h1', {}, 'Плейлисты'),
-      h('button', { class: 'btn btn-primary', onclick: () => sourceForm() }, icon('plus'), 'Добавить')),
+    h('div', { class: 'view-head' }, h('h1', {}, t('Playlists')),
+      h('button', { class: 'btn btn-primary', onclick: () => sourceForm() }, icon('plus'), t('Add'))),
     S.sources.length
       ? h('div', { class: 'cards' }, cards)
-      : emptyState('Плейлистов пока нет', 'Понадобится ссылка на M3U, файл M3U, данные Xtream или адрес портала Stalker и MAC от вашего IPTV-провайдера.',
-        h('button', { class: 'btn btn-primary btn-lg', onclick: () => sourceForm() }, icon('plus'), 'Добавить плейлист')));
+      : emptyState(t('No playlists yet'), t('You will need an M3U link, an M3U file, Xtream login details, or a Stalker portal address and MAC from your IPTV provider.'),
+        h('button', { class: 'btn btn-primary btn-lg', onclick: () => sourceForm() }, icon('plus'), t('Add playlist'))));
 }
 
-const fmtDate = (iso) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtDate = (iso) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
 
 // One line about the subscription: status, until when, plan, connections.
 function accountLine(a) {
   if (!a) return null;
-  if (a.error) return h('div', { class: 'status-line error' }, icon('alert'), `Проверка ${when(a.checkedAt)}: ${a.error}`);
-  if (a.note) return h('div', { class: 'status-line ok' }, icon('check'), `${a.note} · проверено ${when(a.checkedAt)}`);
+  if (a.error) return h('div', { class: 'status-line error' }, icon('alert'), t('Checked {when} · {error}', { when: when(a.checkedAt), error: a.error }));
+  if (a.note) return h('div', { class: 'status-line ok' }, icon('check'), t('{note} · checked {when}', { note: a.note, when: when(a.checkedAt) }));
   let kind = 'ok';
-  const parts = [a.active === false ? `Подписка: ${a.status || 'неактивна'}` : 'Подписка активна'];
+  const parts = [a.active === false ? t('Subscription: {status}', { status: a.status || t('inactive') }) : t('Subscription active')];
   if (a.active === false) kind = 'error';
-  if (a.unlimited) parts.push('без срока');
+  if (a.unlimited) parts.push(t('no expiry'));
   else if (a.expires) {
     const days = Math.floor((new Date(a.expires) - Date.now()) / 86400000);
-    if (days < 0) { kind = 'error'; parts[0] = `Подписка закончилась ${fmtDate(a.expires)}`; }
+    if (days < 0) { kind = 'error'; parts[0] = t('Subscription expired on {date}', { date: fmtDate(a.expires) }); }
     else {
-      parts.push(`до ${fmtDate(a.expires)}`);
-      if (days <= 7) { kind = kind === 'error' ? kind : 'warn'; parts.push(`осталось ${plural(days, 'день', 'дня', 'дней')}`); }
+      parts.push(t('until {date}', { date: fmtDate(a.expires) }));
+      if (days <= 7) { kind = kind === 'error' ? kind : 'warn'; parts.push(tn(days, '{n} day left', '{n} days left')); }
     }
-  } else if (a.rawExpiry) parts.push(`до ${a.rawExpiry}`);
-  if (a.plan) parts.push(`тариф «${a.plan}»`);
-  if (a.maxConnections) parts.push(`подключений ${a.connections || 0} из ${a.maxConnections}`);
-  if (a.trial) parts.push('пробная');
+  } else if (a.rawExpiry) parts.push(t('until {date}', { date: a.rawExpiry }));
+  if (a.plan) parts.push(t('plan “{plan}”', { plan: a.plan }));
+  if (a.maxConnections) parts.push(t('{used} of {max} connections', { used: a.connections || 0, max: a.maxConnections }));
+  if (a.trial) parts.push(t('trial'));
   return h('div', { class: `status-line ${kind}` }, icon(kind === 'ok' ? 'check' : 'alert'), parts.join(' · '));
 }
 
@@ -879,7 +948,7 @@ function parseXtreamLink(value) {
   } catch { return null; }
 }
 
-const SOURCE_TYPES = { m3u: 'Ссылка M3U', file: 'Файл M3U', xtream: 'Xtream', stalker: 'Stalker' };
+const sourceTypeName = (type) => ({ m3u: t('M3U link'), file: t('M3U file'), xtream: 'Xtream', stalker: 'Stalker' })[type] || type;
 
 function sourceForm(existing) {
   let type = existing ? existing.type : 'm3u';
@@ -889,7 +958,7 @@ function sourceForm(existing) {
   const val = (key, onlyType) => (existing && (!onlyType || existing.type === onlyType) ? existing[key] || '' : '');
   let file = null;
   const f = {
-    name: h('input', { type: 'text', value: existing ? existing.name : '', placeholder: 'Например: Основной' }),
+    name: h('input', { type: 'text', value: existing ? existing.name : '', placeholder: t('For example: Main') }),
     url: h('input', { type: 'url', value: existing ? existing.url || '' : '', placeholder: 'http://…/playlist.m3u', inputmode: 'url', autocomplete: 'off' }),
     server: h('input', { type: 'url', value: val('server', 'xtream'), placeholder: 'http://server:8080', inputmode: 'url', autocomplete: 'off' }),
     username: h('input', { type: 'text', value: val('username', 'xtream'), autocomplete: 'off', autocapitalize: 'off' }),
@@ -907,12 +976,12 @@ function sourceForm(existing) {
   const suggestBox = h('div', {});
 
   const m3uFields = h('div', {},
-    h('div', { class: 'field' }, h('label', {}, 'Ссылка на плейлист'), f.url, suggestBox));
+    h('div', { class: 'field' }, h('label', {}, t('Playlist link')), f.url, suggestBox));
   const fileInput = h('input', { type: 'file', class: 'visually-hidden' });
   const fileLabel = h('span', {});
   const paintFile = () => fileLabel.replaceChildren(file
-    ? h('span', {}, h('strong', {}, file.name), ` · ${file.size < 1 << 20 ? `${Math.max(1, Math.round(file.size / 1024))} КБ` : `${(file.size / (1 << 20)).toFixed(1)} МБ`}`)
-    : (existing ? 'Выбрать новый файл (необязательно)' : 'Выбрать файл .m3u'));
+    ? h('span', {}, h('strong', {}, file.name), ` · ${file.size < 1 << 20 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${num(file.size / (1 << 20))} MB`}`)
+    : (existing ? t('Choose a new file (optional)') : t('Choose an .m3u file')));
   paintFile();
   fileInput.addEventListener('change', () => {
     file = fileInput.files[0] || null;
@@ -921,33 +990,33 @@ function sourceForm(existing) {
     if (file && !f.name.value.trim()) f.name.value = file.name.replace(/\.[^.]+$/, '');
   });
   const fileFields = h('div', {},
-    h('div', { class: 'field' }, h('span', { class: 'label' }, 'Файл плейлиста'),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('Playlist file')),
       h('label', { class: 'filepick' }, icon('upload'), fileLabel, fileInput),
-      h('p', { class: 'hint' }, 'Файл сохранится на ресивере. Сам по ночам он не обновляется: если провайдер пришлёт новый, загрузите его здесь же.')));
+      h('p', { class: 'hint' }, t('The file is stored on the receiver. It does not update overnight: if your provider sends a new one, upload it here.'))));
   const xtreamFields = h('div', {},
-    h('p', { class: 'hint' }, 'В этой версии Xtream используется для букетов Live TV. Каталог фильмов и сериалов внутри дополнения пока доступен только для Stalker.'),
-    h('div', { class: 'field' }, h('label', {}, 'Адрес сервера'), f.server),
+    h('p', { class: 'hint' }, t('In this version, Xtream is used for Live TV bouquets. The movie and series catalog in the plugin is only available for Stalker for now.')),
+    h('div', { class: 'field' }, h('label', {}, t('Server address')), f.server),
     h('div', { class: 'field-row' },
-      h('div', { class: 'field' }, h('label', {}, 'Логин'), f.username),
-      h('div', { class: 'field' }, h('label', {}, 'Пароль'), f.password)));
+      h('div', { class: 'field' }, h('label', {}, t('Username')), f.username),
+      h('div', { class: 'field' }, h('label', {}, t('Password')), f.password)));
 
   const advancedOpen = !!(val('username', 'stalker') || val('serial', 'stalker') || val('deviceId', 'stalker'));
   const stalkerFields = h('div', {},
-    h('p', { class: 'hint' }, 'После добавления портал появится в дополнении Dreaminator на телевизоре. Букеты — отдельная выборка Live TV: создайте списки каналов и нажмите «Отправить на ТВ». Фильмы и сериалы в букеты не добавляются.'),
-    h('div', { class: 'field' }, h('label', {}, 'Адрес портала'), f.portal,
-      h('p', { class: 'hint' }, 'Так, как его дал провайдер, обычно заканчивается на /c/.')),
-    h('div', { class: 'field' }, h('label', {}, 'MAC-адрес'), f.mac,
-      h('p', { class: 'hint' }, 'MAC, который зарегистрирован у провайдера.')),
+    h('p', { class: 'hint' }, t('Once added, the portal appears in the Dreaminator plugin on the TV. Bouquets are a separate Live TV selection: create channel lists and tap “Send to TV”. Movies and series are not added to bouquets.')),
+    h('div', { class: 'field' }, h('label', {}, t('Portal address')), f.portal,
+      h('p', { class: 'hint' }, t('Exactly as your provider gave it; it usually ends in /c/.'))),
+    h('div', { class: 'field' }, h('label', {}, t('MAC address')), f.mac,
+      h('p', { class: 'hint' }, t('The MAC address registered with your provider.'))),
     h('details', { class: 'howto', open: advancedOpen },
-      h('summary', {}, 'Дополнительно — если провайдер выдал'),
+      h('summary', {}, t('More: only if your provider gave you these')),
       h('div', { class: 'field-row', style: 'margin-top:10px' },
-        h('div', { class: 'field' }, h('label', {}, 'Логин'), f.slogin),
-        h('div', { class: 'field' }, h('label', {}, 'Пароль'), f.spassword)),
-      h('div', { class: 'field' }, h('label', {}, 'Серийный номер (SN)'), f.serial),
+        h('div', { class: 'field' }, h('label', {}, t('Username')), f.slogin),
+        h('div', { class: 'field' }, h('label', {}, t('Password')), f.spassword)),
+      h('div', { class: 'field' }, h('label', {}, t('Serial number (SN)')), f.serial),
       h('div', { class: 'field-row' },
         h('div', { class: 'field' }, h('label', {}, 'Device ID'), f.deviceId),
         h('div', { class: 'field' }, h('label', {}, 'Device ID 2'), f.deviceId2)),
-      h('p', { class: 'hint' }, 'Заполняйте только то, что дал провайдер: портал запоминает Device ID при первом входе.')));
+      h('p', { class: 'hint' }, t('Only fill in what your provider gave you: the portal remembers the Device ID on first login.'))));
 
   const epgHint = h('p', { class: 'hint' });
   const paintEpg = () => {
@@ -956,22 +1025,23 @@ function sourceForm(existing) {
     const found = same ? detectedGuides(existing) : [];
     f.epgUrl.placeholder = found.length ? found.join(', ') : 'http://…/epg.xml.gz';
     epgHint.textContent = type === 'xtream'
-      ? 'Можно не заполнять — возьмём программу у провайдера Xtream.'
+      ? t('Can be left empty: the guide is taken from the Xtream provider.')
       : type === 'stalker'
-      ? 'Можно не заполнять — возьмём программу с портала.'
+      ? t('Can be left empty: the guide is taken from the portal.')
       : !found.length
-      ? 'Необязательно: если ссылки есть в самом плейлисте, подхватим их сами. Можно несколько через запятую — каналы ищутся по порядку.'
+      ? t('Optional: if the playlist itself has guide links, they are picked up automatically. Separate several links with commas; channels are matched in that order.')
       : f.epgUrl.value.trim()
-      ? 'Своя ссылка заменяет программу из плейлиста. Очистите поле, чтобы снова брать её из плейлиста.'
-      : `${found.length > 1 ? 'Ссылки нашлись' : 'Ссылка нашлась'} в ${type === 'file' ? 'файле плейлиста' : 'плейлисте'} — поле можно не заполнять.`
-        + (type === 'm3u' ? ' Если провайдер сменит ссылку, подхватим новую сами.' : '');
+      ? t('Your own link replaces the guide from the playlist. Clear the field to use the playlist’s guide again.')
+      : type === 'file'
+      ? tn(found.length, 'Found a guide link in the playlist file, so this field can stay empty.', 'Found guide links in the playlist file, so this field can stay empty.')
+      : `${tn(found.length, 'Found a guide link in the playlist, so this field can stay empty.', 'Found guide links in the playlist, so this field can stay empty.')} ${t('If the provider changes the link, the new one is picked up automatically.')}`;
   };
   f.epgUrl.addEventListener('input', paintEpg);
   const seg = h('div', { class: 'segmented', role: 'tablist' });
   const paint = () => {
     seg.hidden = types.length < 2;
-    seg.replaceChildren(...types.map((t) =>
-      h('button', { class: type === t ? 'on' : '', type: 'button', onclick: () => { type = t; paint(); } }, SOURCE_TYPES[t])));
+    seg.replaceChildren(...types.map((k) =>
+      h('button', { class: type === k ? 'on' : '', type: 'button', onclick: () => { type = k; paint(); } }, sourceTypeName(k))));
     m3uFields.hidden = type !== 'm3u';
     fileFields.hidden = type !== 'file';
     xtreamFields.hidden = type !== 'xtream';
@@ -983,14 +1053,14 @@ function sourceForm(existing) {
   f.url.addEventListener('input', () => {
     paintEpg();
     const x = parseXtreamLink(f.url.value);
-    suggestBox.replaceChildren(x ? h('div', { class: 'suggest' }, 'Это ссылка Xtream. Лучше подключить как Xtream — будет надёжнее.',
+    suggestBox.replaceChildren(x ? h('div', { class: 'suggest' }, t('This is an Xtream link. Adding it as Xtream is more reliable.'),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: () => {
         f.server.value = x.server; f.username.value = x.username; f.password.value = x.password;
         type = 'xtream'; suggestBox.replaceChildren(); paint();
-      } }, 'Переключить')) : '');
+      } }, t('Switch to Xtream'))) : '');
   });
 
-  const save = h('button', { class: 'btn btn-primary' }, existing ? 'Сохранить' : 'Добавить');
+  const save = h('button', { class: 'btn btn-primary' }, existing ? t('Save') : t('Add'));
   save.addEventListener('click', async () => {
     save.disabled = true;
     errorBox.replaceChildren();
@@ -1006,8 +1076,8 @@ function sourceForm(existing) {
       };
     try {
       if (type === 'file') {
-        if (!existing && !file) throw new Error('Выберите файл плейлиста');
-        save.replaceChildren(spinner(), file ? 'Загружаем файл…' : 'Сохраняем…');
+        if (!existing && !file) throw new Error(t('Choose a playlist file'));
+        save.replaceChildren(spinner(), file ? t('Uploading file…') : t('Saving…'));
         let src;
         if (existing) {
           src = await api.put(`/api/sources/${existing.id}`, body);
@@ -1016,31 +1086,31 @@ function sourceForm(existing) {
           src = await upload('/api/sources/upload', { name: body.name, epgUrl: body.epgUrl }, file);
         }
         close();
-        toast(file ? `Файл загружен: ${channelsWord(src.channelCount)}` : 'Сохранено');
+        toast(file ? t('File uploaded: {channels}', { channels: channelsWord(src.channelCount) }) : t('Saved'));
       } else {
         if (existing) await api.put(`/api/sources/${existing.id}`, body);
         else await api.post('/api/sources', body);
         close();
-        toast(existing ? 'Сохранено, обновляем каналы…' : 'Плейлист добавлен, загружаем каналы…');
+        toast(existing ? t('Saved. Updating channels…') : t('Playlist added. Loading channels…'));
       }
       await refreshState();
     } catch (e) {
       errorBox.replaceChildren(h('div', { class: 'form-error' }, e.message));
-      save.replaceChildren(existing ? 'Сохранить' : 'Добавить');
+      save.replaceChildren(existing ? t('Save') : t('Add'));
       save.disabled = false;
     }
   });
 
-  const close = openModal(existing ? 'Изменить плейлист' : 'Новый плейлист', h('div', {},
+  const close = openModal(existing ? t('Edit playlist') : t('New playlist'), h('div', {},
     seg,
     errorBox,
     m3uFields,
     fileFields,
     xtreamFields,
     stalkerFields,
-    h('div', { class: 'field' }, h('label', {}, 'Ссылка на программу передач (EPG)'), f.epgUrl, epgHint),
-    h('div', { class: 'field' }, h('label', {}, 'Название'), f.name)),
-  [h('button', { class: 'btn', onclick: () => close() }, 'Отмена'), save]);
+    h('div', { class: 'field' }, h('label', {}, t('Programme guide link (EPG)')), f.epgUrl, epgHint),
+    h('div', { class: 'field' }, h('label', {}, t('Name')), f.name)),
+  [h('button', { class: 'btn', onclick: () => close() }, t('Cancel')), save]);
   setTimeout(() => { if (type !== 'file') ({ m3u: f.url, xtream: f.server, stalker: f.portal })[type].focus(); }, 50);
 }
 
@@ -1049,61 +1119,69 @@ function sourceForm(existing) {
 function epgCard() {
   const e = S.epg;
   let status;
-  if (e.running) status = h('div', { class: 'status-line' }, spinner(), 'Обновляем программу передач…');
+  if (e.running) status = h('div', { class: 'status-line' }, spinner(), t('Updating the programme guide…'));
   else if (e.updatedAt) {
+    // No wanted channels means either empty lists or no guide link for them.
+    const listed = S.bouquets.reduce((n, b) => n + b.channels.length, 0);
+    const text = e.wanted
+      ? t('Updated {when} · guide data for {matched} of {channels}', { when: when(e.updatedAt), matched: e.matched, channels: channelsWord(e.wanted) })
+      : listed
+        ? t('Updated {when} · no guide link for the channels in your lists yet — add one to the playlist under “Edit”', { when: when(e.updatedAt) })
+        : t('Updated {when} · no channels in the lists yet', { when: when(e.updatedAt) });
+    const ok = !e.error && e.wanted > 0;
     status = h('div', {},
-      h('div', { class: `status-line ${e.error ? 'error' : 'ok'}` }, icon(e.error ? 'alert' : 'check'),
-        `Обновлена ${when(e.updatedAt)}: программа есть у ${e.matched} из ${channelsWord(e.wanted)}`),
+      h('div', { class: `status-line ${e.error ? 'error' : ok ? 'ok' : ''}` }, icon(ok ? 'check' : 'alert'), text),
       e.error && h('div', { class: 'status-line error' }, e.error));
-  } else status = h('div', { class: 'status-line' }, 'Ещё не обновлялась — обновится после первой отправки на ТВ.');
+  } else status = h('div', { class: 'status-line' }, t('Not updated yet. It updates after the first send to the TV.'));
 
   const refresh = async (btn) => {
     btn.disabled = true;
     try { await api.post('/api/epg/refresh'); } catch (err) { fail(err); }
     setTimeout(() => refreshState().catch(() => {}), 500);
   };
-  const btn = h('button', { class: 'btn btn-sm', disabled: e.running }, icon('refresh'), 'Обновить сейчас');
+  const btn = h('button', { class: 'btn btn-sm', disabled: e.running }, icon('refresh'), t('Update now'));
   btn.addEventListener('click', () => refresh(btn));
 
   return h('div', { class: 'card section-card', id: 'epg-card' },
-    h('h2', {}, 'Программа передач'),
+    h('h2', {}, t('Programme guide')),
     !S.epgImportInstalled && h('div', { class: 'form-error' },
-      'На ресивере не найден плагин EPGImport. Без него программа передач на ТВ не появится. Установите его: Меню → Плагины → зелёная кнопка «Загрузить» → Extensions → EPGImport.'),
+      t('The EPGImport plugin was not found on the receiver. Without it, the programme guide will not appear on the TV. To install it: Menu → Plugins → green button “Download” → Extensions → EPGImport.')),
     status,
     h('div', { class: 'actions' }, btn),
     h('details', { class: 'howto' },
-      h('summary', {}, 'Одноразовая настройка на ресивере'),
+      h('summary', {}, t('One-time setup on the receiver')),
       h('ol', {},
-        h('li', {}, 'Меню → Плагины → EPG-Importer → синяя кнопка «Источники».'),
-        h('li', {}, 'Убедитесь, что стоит галочка у «Dreaminator», и сохраните.'),
-        h('li', {}, 'В настройках EPG-Importer включите автоматический импорт каждый день, например в 05:00 — после ночного обновления плейлистов.'))));
+        h('li', {}, t('Menu → Plugins → EPG-Importer → blue button “Sources”.')),
+        h('li', {}, t('Make sure “Dreaminator” is ticked, then save.')),
+        h('li', {}, t('In the EPG-Importer settings, turn on the automatic daily import, for example at 05:00, after the overnight playlist update.')))));
 }
 
 function piconCard() {
   const p = S.picons || {};
   let status;
-  if (!S.settings.picons) status = h('div', { class: 'status-line' }, 'Выключено — логотипы на ТВ не показываются.');
-  else if (p.running) status = h('div', { class: 'status-line' }, spinner(), 'Обновляем логотипы…');
+  if (!S.settings.picons) status = h('div', { class: 'status-line' }, t('Off: no channel logos on the TV.'));
+  else if (p.running) status = h('div', { class: 'status-line' }, spinner(), t('Updating logos…'));
   else if (p.updatedAt) {
+    const failed = (p.failed || []).length;
     status = h('div', {},
       h('div', { class: `status-line ${p.error ? 'error' : 'ok'}` }, icon(p.error ? 'alert' : 'check'),
-        `Логотипы есть у ${p.done} из ${channelsWord(p.channels)}, обновлены ${when(p.updatedAt)}`),
-      p.noLogo > 0 && h('div', { class: 'status-line' }, `У ${plural(p.noLogo, 'канала', 'каналов', 'каналов')} в плейлисте нет логотипа.`),
+        t('Logos for {done} of {channels}, updated {when}', { done: p.done, channels: channelsWord(p.channels), when: when(p.updatedAt) })),
+      p.noLogo > 0 && h('div', { class: 'status-line' }, tn(p.noLogo, '{n} channel has no logo in the playlist.', '{n} channels have no logo in the playlist.')),
       p.error && h('div', { class: 'status-line error' }, p.error),
-      (p.failed || []).length > 0 && h('details', { class: 'howto' },
-        h('summary', {}, `Не получилось: ${(p.failed || []).length}`),
+      failed > 0 && h('details', { class: 'howto' },
+        h('summary', {}, t('Failed: {n}', { n: failed })),
         h('ul', { style: 'margin:6px 0 0;padding-left:20px;color:var(--muted);font-size:14px' }, p.failed.map((f) => h('li', {}, f)))),
-      p.dir && h('div', { class: 'status-line' }, `Папка: ${p.dir}`));
-  } else status = h('div', { class: 'status-line' }, 'Появятся после первой отправки на ТВ.');
-  const btn = h('button', { class: 'btn btn-sm', disabled: p.running || !S.settings.picons }, icon('refresh'), 'Обновить логотипы');
+      p.dir && h('div', { class: 'status-line' }, t('Folder: {dir}', { dir: p.dir })));
+  } else status = h('div', { class: 'status-line' }, t('Logos appear after the first send to the TV.'));
+  const btn = h('button', { class: 'btn btn-sm', disabled: p.running || !S.settings.picons }, icon('refresh'), t('Update logos'));
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     try { await api.post('/api/picons/refresh'); } catch (e) { fail(e); }
     setTimeout(() => refreshState().catch(() => {}), 500);
   });
   return h('div', { class: 'card section-card', id: 'picon-card' },
-    h('h2', {}, 'Логотипы каналов на ТВ'),
-    h('p', { class: 'hint' }, 'Логотипы из плейлиста превращаются в пиконы — их показывает список каналов и инфобар на телевизоре.'),
+    h('h2', {}, t('Channel logos on the TV')),
+    h('p', { class: 'hint' }, t('Logos from the playlist are turned into picons, which the channel list and info bar on the TV display.')),
     status,
     h('div', { class: 'actions' }, btn));
 }
@@ -1120,57 +1198,66 @@ function viewSettings() {
     el.addEventListener('input', () => { s[key] = el.value; });
     return el;
   };
-  const hours = [[-1, 'Выключено'], ...Array.from({ length: 24 }, (_, i) => [i, `Каждую ночь в ${String(i).padStart(2, '0')}:00`])];
+  const hours = [[-1, t('Off')], ...Array.from({ length: 24 }, (_, i) => [i, t('Daily at {time}', { time: `${String(i).padStart(2, '0')}:00` })])];
+  // 5001/5002 need ServiceApp; without it the receiver falls back to 4097.
+  const playerWarn = h('p', { class: 'hint warn' });
+  const showPlayerWarn = () => {
+    const missing = s.serviceType !== 4097 && !S.serviceAppInstalled;
+    playerWarn.textContent = missing ? t('ServiceApp is not installed on the receiver, so the channels play with the standard player (4097) for now. Install enigma2-plugin-systemplugins-serviceapp and restart the receiver’s interface.') : '';
+    playerWarn.hidden = !missing;
+  };
+  showPlayerWarn();
   const picons = h('input', { type: 'checkbox', checked: s.picons });
   picons.addEventListener('change', () => { s.picons = picons.checked; });
   const insecure = h('input', { type: 'checkbox', checked: s.insecureTls });
   insecure.addEventListener('change', () => { s.insecureTls = insecure.checked; });
 
-  const save = h('button', { class: 'btn btn-primary btn-lg' }, 'Сохранить настройки');
+  const save = h('button', { class: 'btn btn-primary btn-lg' }, t('Save settings'));
   save.addEventListener('click', async () => {
     save.disabled = true;
-    try { await api.put('/api/settings', s); await refreshState(false); toast('Настройки сохранены'); } catch (e) { fail(e); }
+    try { await api.put('/api/settings', s); await refreshState(false); toast(t('Settings saved')); } catch (e) { fail(e); }
     save.disabled = false;
   });
 
   return h('section', {},
-    h('div', { class: 'view-head' }, h('h1', {}, 'Настройки')),
+    h('div', { class: 'view-head' }, h('h1', {}, t('Settings'))),
     h('div', { class: 'card section-card' },
-      h('h2', {}, 'Просмотр'),
-      h('div', { class: 'field' }, h('label', {}, 'Проигрыватель на ресивере'),
-        sel(s.serviceType, [[4097, 'Стандартный (GStreamer, 4097)'], [5001, 'ServiceApp: GStreamer (5001)'], [5002, 'ServiceApp: exteplayer3 (5002)']],
-          (v) => { s.serviceType = Number(v); }),
-        h('p', { class: 'hint' }, 'Если каналы не запускаются или заикаются — попробуйте другой. Для 5001 и 5002 нужен плагин ServiceApp.')),
-      h('div', { class: 'field' }, h('label', {}, 'Формат потоков Xtream'),
-        sel(s.streamFormat, [['ts', 'MPEG-TS (обычно лучше)'], ['m3u8', 'HLS (m3u8)']], (v) => { s.streamFormat = v; }),
-        h('p', { class: 'hint' }, 'Применится после обновления плейлиста.')),
-      h('div', { class: 'field' }, h('label', {}, 'Где показывать списки на ТВ'),
-        sel(s.bouquetsOnTop ? 'top' : 'bottom', [['top', 'Перед остальными (спутник ниже)'], ['bottom', 'После остальных']],
+      h('h2', {}, t('Playback')),
+      h('div', { class: 'field' }, h('label', {}, t('Player on the receiver')),
+        sel(s.serviceType, [[4097, t('Standard (GStreamer, 4097)')], [5001, 'ServiceApp: GStreamer (5001)'], [5002, 'ServiceApp: exteplayer3 (5002)']],
+          (v) => { s.serviceType = Number(v); showPlayerWarn(); }),
+        playerWarn,
+        h('p', { class: 'hint' }, t('If channels do not start or they stutter, try another player. 5001 and 5002 need the ServiceApp plugin.'))),
+      h('div', { class: 'field' }, h('label', {}, t('Xtream stream format')),
+        sel(s.streamFormat, [['ts', t('MPEG-TS (usually better)')], ['m3u8', 'HLS (m3u8)']], (v) => { s.streamFormat = v; }),
+        h('p', { class: 'hint' }, t('Takes effect after the next playlist update.'))),
+      h('div', { class: 'field' }, h('label', {}, t('Where lists appear on the TV')),
+        sel(s.bouquetsOnTop ? 'top' : 'bottom', [['top', t('Before the others (satellite below)')], ['bottom', t('After the others')]],
           (v) => { s.bouquetsOnTop = v === 'top'; }))),
     h('div', { class: 'card section-card' },
-      h('h2', {}, 'Обновление плейлистов'),
-      h('div', { class: 'field' }, h('label', {}, 'Автоматически обновлять'), sel(s.refreshHour, hours, (v) => { s.refreshHour = Number(v); }),
-        h('p', { class: 'hint' }, 'Ресивер сам скачает плейлисты и программу и обновит списки на ТВ. Работает, если ресивер не выключен полностью.'))),
+      h('h2', {}, t('Playlist updates')),
+      h('div', { class: 'field' }, h('label', {}, t('Update automatically')), sel(s.refreshHour, hours, (v) => { s.refreshHour = Number(v); }),
+        h('p', { class: 'hint' }, t('The receiver downloads the playlists and the guide by itself and updates the lists on the TV. Works as long as the receiver is not fully switched off.')))),
     epgCard(),
     piconCard(),
     tmdbCard(),
     h('div', { class: 'card section-card' },
-      h('h2', {}, 'Логотипы: настройки'),
-      h('label', { class: 'check', style: 'margin-bottom:14px' }, picons, h('span', {}, 'Показывать логотипы каналов на ТВ')),
-      h('div', { class: 'field' }, h('label', {}, 'Папка пиконов'), text('piconDir', { placeholder: (S.picons && S.picons.dir) || 'определится сама' }),
-        h('p', { class: 'hint' }, 'Обычно оставьте пустым: Dreaminator положит логотипы туда, где Enigma2 уже ищет пиконы (например, рядом со спутниковыми на флешке).'))),
+      h('h2', {}, t('Logo settings')),
+      h('label', { class: 'check', style: 'margin-bottom:14px' }, picons, h('span', {}, t('Show channel logos on the TV'))),
+      h('div', { class: 'field' }, h('label', {}, t('Picon folder')), text('piconDir', { placeholder: (S.picons && S.picons.dir) || t('detected automatically') }),
+        h('p', { class: 'hint' }, t('Usually leave this empty: Dreaminator puts the logos where Enigma2 already looks for picons (for example next to the satellite picons on a USB stick).')))),
     h('div', { class: 'card section-card' },
-      h('h2', {}, 'Связь с ресивером'),
-      S.tabletUrl && h('p', { class: 'hint' }, 'Адрес для планшета и компьютера: ', h('strong', {}, S.tabletUrl),
-        '. Его и QR-код можно посмотреть на телевизоре: Меню → Плагины → Dreaminator.'),
-      h('div', { class: 'field' }, h('label', {}, 'Адрес OpenWebif'), text('webifUrl', { type: 'url', placeholder: 'http://127.0.0.1' }),
-        h('p', { class: 'hint' }, 'Обычно менять не нужно: http://127.0.0.1')),
+      h('h2', {}, t('Receiver connection')),
+      S.tabletUrl && h('p', { class: 'hint' }, tx('Address for tablets and computers: {url}. You can also find it with a QR code on the TV: Menu → Plugins → Dreaminator.',
+        { url: h('strong', {}, S.tabletUrl) })),
+      h('div', { class: 'field' }, h('label', {}, t('OpenWebif address')), text('webifUrl', { type: 'url', placeholder: 'http://127.0.0.1' }),
+        h('p', { class: 'hint' }, t('Usually no need to change: {url}', { url: 'http://127.0.0.1' }))),
       h('div', { class: 'field-row' },
-        h('div', { class: 'field' }, h('label', {}, 'Логин OpenWebif'), text('webifUser', { placeholder: 'если включён вход' })),
-        h('div', { class: 'field' }, h('label', {}, 'Пароль OpenWebif'), text('webifPassword', { type: 'password' }))),
+        h('div', { class: 'field' }, h('label', {}, t('OpenWebif username')), text('webifUser', { placeholder: t('if login is enabled') })),
+        h('div', { class: 'field' }, h('label', {}, t('OpenWebif password')), text('webifPassword', { type: 'password' }))),
       h('label', { class: 'check' }, insecure,
-        h('span', {}, 'Не проверять HTTPS-сертификаты', h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
-          'Включите, только если плейлист не скачивается из-за ошибки сертификата.')))),
+        h('span', {}, t('Do not verify HTTPS certificates'), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
+          t('Turn on only if a playlist fails to download because of a certificate error.'))))),
     h('div', { class: 'actions' }, save),
     h('p', { class: 'hint', style: 'margin-top:24px' }, `Dreaminator ${S.version}`));
 }
@@ -1179,46 +1266,49 @@ function viewSettings() {
 
 // The key never comes back from the receiver: the card only knows whether one
 // is stored and its last characters.
-const TMDB_LANGUAGES = [
-  ['ru-RU', 'Русский'], ['uk-UA', 'Українська'], ['be-BY', 'Беларуская'], ['kk-KZ', 'Қазақ тілі'],
-  ['en-US', 'English'], ['de-DE', 'Deutsch'], ['fr-FR', 'Français'], ['es-ES', 'Español'],
-  ['it-IT', 'Italiano'], ['pl-PL', 'Polski'], ['tr-TR', 'Türkçe'], ['ro-RO', 'Română'],
-  ['lv-LV', 'Latviešu'], ['lt-LT', 'Lietuvių'], ['et-EE', 'Eesti'], ['he-IL', 'עברית'],
-];
-const TMDB_KIND = { movie: 'фильм', series: 'сериал', season: 'сезон', episode: 'серия' };
+// Description languages TMDB can deliver; their names follow the UI language.
+const TMDB_LANGUAGES = ['en-US', 'tr-TR', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'pl-PL', 'ro-RO',
+  'ru-RU', 'uk-UA', 'be-BY', 'kk-KZ', 'lv-LV', 'lt-LT', 'et-EE', 'he-IL'];
+
+function languageName(code) {
+  try { return new Intl.DisplayNames([locale()], { type: 'language' }).of(code.split('-')[0]) || code; } catch { return code; }
+}
+
+const tmdbKind = (kind) => ({ movie: t('movie'), series: t('series'), season: t('season'), episode: t('episode') })[kind];
 
 function tmdbNotice() {
+  // TMDB asks for this exact English notice; a translation goes underneath.
   return h('div', { class: 'tmdb-notice' },
     h('p', { lang: 'en' }, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'),
-    h('p', {}, 'Этот продукт использует API TMDB, но не одобрен и не сертифицирован TMDB.'));
+    lang !== 'en' && h('p', {}, t('This product uses the TMDB API but is not endorsed or certified by TMDB.')));
 }
 
 function tmdbCard() {
   const card = h('div', { class: 'card section-card', id: 'tmdb-card' },
-    h('h2', {}, 'Описания и постеры TMDB'), h('div', { class: 'status-line' }, spinner(), 'Загружаем…'));
+    h('h2', {}, t('TMDB descriptions and posters')), h('div', { class: 'status-line' }, spinner(), t('Loading…')));
   api.get('/api/tmdb')
     .then((st) => fillTMDBCard(card, st))
-    .catch((e) => card.replaceChildren(h('h2', {}, 'Описания и постеры TMDB'), h('div', { class: 'form-error' }, e.message)));
+    .catch((e) => card.replaceChildren(h('h2', {}, t('TMDB descriptions and posters')), h('div', { class: 'form-error' }, e.message)));
   return card;
 }
 
 function tmdbTestLine(res) {
   return res.ok
-    ? h('div', { class: 'status-line ok' }, icon('check'), 'Подключено: TMDB принял ключ')
-    : h('div', { class: 'status-line error' }, icon('alert'), res.error || 'Не удалось проверить');
+    ? h('div', { class: 'status-line ok' }, icon('check'), t('Connected: TMDB accepted the key'))
+    : h('div', { class: 'status-line error' }, icon('alert'), res.error || t('Could not check'));
 }
 
 function fillTMDBCard(card, st, note) {
   const paint = (next, n) => fillTMDBCard(card, next, n);
-  const langName = (TMDB_LANGUAGES.find(([v]) => v === st.language) || [st.language, st.language])[1];
+  const langName = languageName(st.language || '');
 
   const enabled = h('input', { type: 'checkbox', checked: st.enabled });
-  const lang = h('select', {}, TMDB_LANGUAGES.map(([v, label]) => h('option', { value: v, selected: v === st.language }, label)));
-  if (!TMDB_LANGUAGES.some(([v]) => v === st.language)) lang.prepend(h('option', { value: st.language, selected: true }, st.language));
+  const language = h('select', {}, TMDB_LANGUAGES.map((v) => h('option', { value: v, selected: v === st.language }, languageName(v))));
+  if (!TMDB_LANGUAGES.includes(st.language)) language.prepend(h('option', { value: st.language, selected: true }, st.language));
   // Never pre-filled: the receiver does not hand the key out.
   const key = h('input', {
     type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-    placeholder: st.keySet ? `Сохранён ключ ${st.keyHint || ''}` : 'Вставьте «Ключ API» (v3)',
+    placeholder: st.keySet ? t('Saved key {hint}', { hint: st.keyHint || '' }) : t('Paste the “API Key” (v3)'),
   });
   const result = h('div', {}, note);
 
@@ -1234,71 +1324,70 @@ function fillTMDBCard(card, st, note) {
       return null;
     }
   };
-  enabled.addEventListener('change', () => put({ enabled: enabled.checked }, enabled.checked ? 'TMDB включён' : 'TMDB выключен'));
-  lang.addEventListener('change', () => put({ language: lang.value }, `Язык описаний: ${lang.selectedOptions[0].textContent}`));
+  enabled.addEventListener('change', () => put({ enabled: enabled.checked }, enabled.checked ? t('TMDB turned on') : t('TMDB turned off')));
+  language.addEventListener('change', () => put({ language: language.value }, t('Description language: {language}', { language: language.selectedOptions[0].textContent })));
 
-  const saveKey = h('button', { class: 'btn btn-sm btn-primary' }, 'Сохранить ключ');
+  const saveKey = h('button', { class: 'btn btn-sm btn-primary' }, t('Save key'));
   saveKey.addEventListener('click', async () => {
     const value = key.value.trim();
     if (!value) { key.focus(); return; }
     saveKey.disabled = true;
-    saveKey.replaceChildren(spinner(), 'Сохраняем…');
+    saveKey.replaceChildren(spinner(), t('Saving…'));
     let next;
     try { next = await api.put('/api/tmdb', { apiKey: value }); } catch (e) {
       fail(e);
       saveKey.disabled = false;
-      saveKey.replaceChildren('Сохранить ключ');
+      saveKey.replaceChildren(t('Save key'));
       return;
     }
     const res = await api.post('/api/tmdb/test', {}).catch((e) => ({ ok: false, error: e.message }));
     paint(next, tmdbTestLine(res));
-    toast(res.ok ? 'Ключ сохранён, TMDB подключён' : 'Ключ сохранён, но проверка не прошла', res.ok ? '' : 'error');
+    toast(res.ok ? t('Key saved, TMDB connected') : t('Key saved, but the check failed'), res.ok ? '' : 'error');
   });
 
-  const test = h('button', { class: 'btn btn-sm' }, icon('pulse'), 'Проверить подключение');
+  const test = h('button', { class: 'btn btn-sm' }, icon('pulse'), t('Test connection'));
   test.addEventListener('click', async () => {
     const value = key.value.trim();
     if (!value && !st.keySet) { key.focus(); return; }
     test.disabled = true;
-    test.replaceChildren(spinner(), 'Проверяем…');
+    test.replaceChildren(spinner(), t('Checking…'));
     const res = await api.post('/api/tmdb/test', value ? { apiKey: value } : {}).catch((e) => ({ ok: false, error: e.message }));
     result.replaceChildren(tmdbTestLine(res));
     test.disabled = false;
-    test.replaceChildren(icon('pulse'), 'Проверить подключение');
+    test.replaceChildren(icon('pulse'), t('Test connection'));
   });
 
-  const remove = st.keySet && h('button', { class: 'btn btn-sm btn-danger' }, icon('trash'), 'Удалить ключ');
+  const remove = st.keySet && h('button', { class: 'btn btn-sm btn-danger' }, icon('trash'), t('Delete key'));
   if (remove) remove.addEventListener('click', async () => {
-    if (!await confirmDialog('Удалить ключ TMDB?', 'Описания и постеры TMDB перестанут показываться. Фильмы и сериалы останутся с данными провайдера.')) return;
-    put({ clearKey: true }, 'Ключ удалён');
+    if (!await confirmDialog(t('Delete the TMDB key?'), t('TMDB descriptions and posters will no longer be shown. Movies and series keep the provider’s data.'))) return;
+    put({ clearKey: true }, t('Key deleted'));
   });
 
   let status;
-  if (!st.keySet) status = h('div', { class: 'status-line' }, 'Ключ не задан — TMDB не используется.');
-  else if (!st.enabled) status = h('div', { class: 'status-line' }, `Выключено. Ключ ${st.keyHint || ''} сохранён.`);
-  else status = h('div', { class: 'status-line ok' }, icon('check'), `Включено · ключ ${st.keyHint || ''} · ${langName}`);
+  if (!st.keySet) status = h('div', { class: 'status-line' }, t('No key set, so TMDB is not used.'));
+  else if (!st.enabled) status = h('div', { class: 'status-line' }, t('Off. Key {hint} is saved.', { hint: st.keyHint || '' }));
+  else status = h('div', { class: 'status-line ok' }, icon('check'), t('On · key {hint} · {language}', { hint: st.keyHint || '', language: langName }));
 
   // Native replaceChildren would print `false`; h() skips it.
   card.replaceChildren(...[
-    h('h2', {}, 'Описания и постеры TMDB'),
-    h('p', { class: 'hint' }, 'Dreaminator может дополнять фильмы и сериалы порталов описаниями, постерами и оценками из TMDB (The Movie Database). ',
-      'Данные используются только для описаний, постеров и оценок — смотреть фильмы и сериалы можно и без ключа.'),
+    h('h2', {}, t('TMDB descriptions and posters')),
+    h('p', { class: 'hint' }, t('Dreaminator can add descriptions, posters and ratings from TMDB (The Movie Database) to portal movies and series.'), ' ',
+      t('The data is only used for descriptions, posters and ratings; movies and series can be watched without a key too.')),
     status,
     h('label', { class: 'check', style: 'margin:14px 0' }, enabled,
-      h('span', {}, 'Показывать описания и постеры TMDB', h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
-        'Если TMDB недоступен или фильм не нашёлся, остаются данные провайдера.'))),
-    h('div', { class: 'field' }, h('label', {}, 'Ключ API TMDB'), key,
-      h('p', { class: 'hint' }, 'Бесплатный: зарегистрируйтесь на ',
-        h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer' }, 'themoviedb.org'),
-        ' → Настройки → API и скопируйте «Ключ API». Ключ хранится только на ресивере и сюда не возвращается.',
-        st.keySet ? ' Чтобы заменить его, вставьте новый.' : '')),
-    h('div', { class: 'field' }, h('label', {}, 'Язык описаний'), lang),
+      h('span', {}, t('Show TMDB descriptions and posters'), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
+        t('If TMDB is unavailable or a movie is not found, the provider’s data stays.')))),
+    h('div', { class: 'field' }, h('label', {}, t('TMDB API key')), key,
+      h('p', { class: 'hint' }, tx('Free: sign up at {link} → Settings → API and copy the “API Key”. The key is stored only on the receiver and is never shown here again.',
+        { link: h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer' }, 'themoviedb.org') }),
+        st.keySet ? ` ${t('To replace it, paste a new one.')}` : '')),
+    h('div', { class: 'field' }, h('label', {}, t('Description language')), language),
     result,
     h('div', { class: 'actions' }, saveKey, test, remove),
     st.enabled && st.keySet && h('details', { class: 'howto' },
-      h('summary', {}, 'Фильм сопоставился не с тем?'),
-      h('p', { class: 'hint', style: 'margin:8px 0' }, 'Dreaminator выбирает запись TMDB, только если название и год совпали однозначно. Иначе — или если выбор неверный — сопоставьте вручную.'),
-      h('button', { class: 'btn btn-sm', onclick: () => go('settings', 'tmdb') }, icon('search'), 'Сопоставить вручную')),
+      h('summary', {}, t('Wrong movie matched?')),
+      h('p', { class: 'hint', style: 'margin:8px 0' }, t('Dreaminator only picks a TMDB entry when the title and year match unambiguously. Otherwise, or if the pick is wrong, match it manually.')),
+      h('button', { class: 'btn btn-sm', onclick: () => go('settings', 'tmdb') }, icon('search'), t('Match manually'))),
     tmdbNotice(),
   ].filter(Boolean));
 }
@@ -1316,14 +1405,14 @@ async function viewTMDBMatch() {
   // Playlists have Live TV only; films and series come from Stalker portals.
   const sources = all.filter((s) => (s.sections || []).includes('vod'));
   const head = h('div', { class: 'view-head' },
-    h('button', { class: 'icon-btn back', 'aria-label': 'Назад', onclick: () => go('settings') }, icon('back')),
-    h('h1', {}, 'Сопоставление с TMDB'));
+    h('button', { class: 'icon-btn back', 'aria-label': t('Back'), onclick: () => go('settings') }, icon('back')),
+    h('h1', {}, t('TMDB matching')));
   if (!st.enabled || !st.keySet) {
-    return h('section', {}, head, emptyState('TMDB не подключён', 'Включите TMDB и сохраните ключ API в настройках.',
-      h('button', { class: 'btn btn-primary', onclick: () => go('settings') }, 'К настройкам')));
+    return h('section', {}, head, emptyState(t('TMDB is not connected'), t('Turn on TMDB and save an API key in Settings.'),
+      h('button', { class: 'btn btn-primary', onclick: () => go('settings') }, t('Go to Settings'))));
   }
   if (!sources.length) {
-    return h('section', {}, head, emptyState('Нет порталов Stalker', 'Сопоставление работает для фильмов и сериалов порталов Stalker. Добавьте портал во вкладке «Плейлисты».'));
+    return h('section', {}, head, emptyState(t('No Stalker portals'), t('Matching works for movies and series from Stalker portals. Add a portal on the “Playlists” tab.')));
   }
 
   let source = sources.some((s) => s.id === store.get('tmdbSource')) ? store.get('tmdbSource') : sources[0].id;
@@ -1331,7 +1420,7 @@ async function viewTMDBMatch() {
   let token = 0; // only the latest search or entry may paint
   const results = h('div', {});
   const detail = h('div', { class: 'tmdb-detail' });
-  const q = h('input', { type: 'search', placeholder: 'Название фильма или сериала на портале', autocomplete: 'off', enterkeyhint: 'search' });
+  const q = h('input', { type: 'search', placeholder: t('Movie or series title on the portal'), autocomplete: 'off', enterkeyhint: 'search' });
   const portal = h('select', {}, sources.map((s) => h('option', { value: s.id, selected: s.id === source }, s.name)));
   portal.addEventListener('change', () => {
     source = portal.value;
@@ -1341,29 +1430,29 @@ async function viewTMDBMatch() {
     detail.replaceChildren();
   });
   const seg = h('div', { class: 'segmented', role: 'tablist' });
-  const paintSeg = () => seg.replaceChildren(...[['vod', 'Фильмы'], ['series', 'Сериалы']].map(([t, label]) =>
-    h('button', { type: 'button', class: type === t ? 'on' : '', onclick: () => {
-      type = t;
-      store.set('tmdbType', t);
+  const paintSeg = () => seg.replaceChildren(...[['vod', t('Movies')], ['series', t('Series')]].map(([k, label]) =>
+    h('button', { type: 'button', class: type === k ? 'on' : '', onclick: () => {
+      type = k;
+      store.set('tmdbType', k);
       paintSeg();
       if (q.value.trim()) find();
     } }, label)));
   paintSeg();
 
   const reasonLine = (v) => {
-    const how = v.current && { manual: 'вручную', explicit: 'по номеру TMDB от портала', auto: 'автоматически' }[v.current.match];
+    const matched = v.current && { manual: t('Matched manually'), explicit: t('Matched by the TMDB ID from the portal'), auto: t('Matched automatically') }[v.current.match];
     switch (v.reason) {
-      case 'matched': return h('div', { class: 'status-line ok' }, icon('check'), `Сопоставлено ${how || ''}`);
-      case 'ambiguous': return h('div', { class: 'status-line warn' }, icon('alert'), 'Несколько похожих вариантов — выберите подходящий.');
-      case 'none': return h('div', { class: 'status-line' }, 'Автоматически не нашлось — выберите вариант или поищите по другому названию.');
-      case 'disabled': return h('div', { class: 'status-line' }, 'TMDB выключен.');
-      default: return h('div', { class: 'status-line error' }, icon('alert'), v.error || 'TMDB сейчас недоступен — попробуйте позже.');
+      case 'matched': return h('div', { class: 'status-line ok' }, icon('check'), matched || t('Matched'));
+      case 'ambiguous': return h('div', { class: 'status-line warn' }, icon('alert'), t('Several similar results. Pick the right one.'));
+      case 'none': return h('div', { class: 'status-line' }, t('No automatic match. Pick a result or search under a different title.'));
+      case 'disabled': return h('div', { class: 'status-line' }, t('TMDB is off.'));
+      default: return h('div', { class: 'status-line error' }, icon('alert'), v.error || t('TMDB is unavailable right now. Try again later.'));
     }
   };
 
   const currentCard = (cur, poster) => {
-    const meta = [cur.year, cur.type === 'tv' ? 'сериал' : 'фильм', (cur.genres || []).join(', '),
-      cur.runtime && `${cur.runtime} мин`, cur.rating && `★ ${cur.rating}`].filter(Boolean).join(' · ');
+    const meta = [cur.year, tmdbKind(cur.type === 'tv' ? 'series' : 'movie'), (cur.genres || []).join(', '),
+      cur.runtime && t('{n} min', { n: cur.runtime }), cur.rating && `★ ${cur.rating}`].filter(Boolean).join(' · ');
     return h('div', { class: 'tmdb-current' }, posterThumb(poster),
       h('div', { class: 'row-main' },
         h('div', { class: 'row-title' }, cur.title),
@@ -1376,12 +1465,12 @@ async function viewTMDBMatch() {
     const isCurrent = (c) => !!v.current && v.current.id === c.id && v.current.type === c.type;
     const cands = h('div', {});
     const candRow = (c) => {
-      const choose = h('button', { class: `btn btn-sm${isCurrent(c) ? '' : ' btn-primary'}`, disabled: isCurrent(c) }, isCurrent(c) ? 'Выбрано' : 'Выбрать');
+      const choose = h('button', { class: `btn btn-sm${isCurrent(c) ? '' : ' btn-primary'}`, disabled: isCurrent(c) }, isCurrent(c) ? t('Selected') : t('Select'));
       choose.addEventListener('click', async () => {
         choose.disabled = true;
         try {
           await api.put('/api/tmdb/match', { source, key: it.key, id: c.id, type: c.type });
-          toast(`Выбрано: ${c.title}`);
+          toast(t('Selected: {title}', { title: c.title }));
           openEntry(it);
         } catch (e) {
           fail(e);
@@ -1391,39 +1480,39 @@ async function viewTMDBMatch() {
       return h('div', { class: 'row tmdb-row' }, posterThumb(c.poster),
         h('div', { class: 'row-main' },
           h('div', { class: 'row-title' }, c.title, c.year ? ` (${c.year})` : ''),
-          h('div', { class: 'row-sub' }, [c.originalTitle, c.type === 'tv' ? 'сериал' : 'фильм', `совпадение ${c.score}`].filter(Boolean).join(' · ')),
+          h('div', { class: 'row-sub' }, [c.originalTitle, tmdbKind(c.type === 'tv' ? 'series' : 'movie'), t('match {score}', { score: c.score })].filter(Boolean).join(' · ')),
           c.overview && h('div', { class: 'tmdb-overview' }, c.overview)),
         choose);
     };
     const paintCands = (list, title) => cands.replaceChildren(
       h('h3', { class: 'tmdb-subhead' }, title),
-      list.length ? h('div', { class: 'list' }, list.map(candRow)) : h('p', { class: 'hint' }, 'TMDB ничего не предложил.'));
-    paintCands(v.candidates, 'Варианты TMDB');
+      list.length ? h('div', { class: 'list' }, list.map(candRow)) : h('p', { class: 'hint' }, t('TMDB had no suggestions.')));
+    paintCands(v.candidates, t('TMDB suggestions'));
 
-    const fq = h('input', { type: 'search', value: v.item.originalName || v.item.name, autocomplete: 'off', enterkeyhint: 'search', placeholder: 'Название или ссылка на themoviedb.org' });
-    const ftype = h('select', { 'aria-label': 'Что искать' },
-      h('option', { value: 'movie', selected: v.item.kind === 'movie' }, 'Фильм'),
-      h('option', { value: 'tv', selected: v.item.kind !== 'movie' }, 'Сериал'));
-    const fbtn = h('button', { class: 'btn' }, icon('search'), 'Найти в TMDB…');
+    const fq = h('input', { type: 'search', value: v.item.originalName || v.item.name, autocomplete: 'off', enterkeyhint: 'search', placeholder: t('Title or themoviedb.org link') });
+    const ftype = h('select', { 'aria-label': t('What to search for') },
+      h('option', { value: 'movie', selected: v.item.kind === 'movie' }, t('Movie')),
+      h('option', { value: 'tv', selected: v.item.kind !== 'movie' }, t('TV series')));
+    const fbtn = h('button', { class: 'btn' }, icon('search'), t('Search TMDB…'));
     const tmdbFind = async () => {
       const text = fq.value.trim();
       if (!text) { fq.focus(); return; }
       fbtn.disabled = true;
       try {
         const res = await api.get(`/api/tmdb/search?q=${encodeURIComponent(text)}&type=${ftype.value}&year=${encodeURIComponent(v.item.year || '')}`);
-        paintCands(res.candidates || [], `TMDB по запросу «${text}»`);
+        paintCands(res.candidates || [], t('TMDB results for “{query}”', { query: text }));
       } catch (e) { fail(e); }
       fbtn.disabled = false;
     };
     fbtn.addEventListener('click', tmdbFind);
     fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') tmdbFind(); });
 
-    const reset = v.manual && h('button', { class: 'btn btn-sm' }, icon('refresh'), 'Сбросить на автоматическое');
+    const reset = v.manual && h('button', { class: 'btn btn-sm' }, icon('refresh'), t('Reset to automatic'));
     if (reset) reset.addEventListener('click', async () => {
       reset.disabled = true;
       try {
         await api.del(`/api/tmdb/match?source=${encodeURIComponent(source)}&key=${encodeURIComponent(it.key)}`);
-        toast('Вернули автоматический выбор');
+        toast(t('Back to the automatic match'));
         openEntry(it);
       } catch (e) {
         fail(e);
@@ -1433,7 +1522,7 @@ async function viewTMDBMatch() {
     const poster = v.current && (v.candidates.find(isCurrent) || {}).poster;
     return h('div', { class: 'card' },
       h('h2', {}, v.item.name),
-      h('div', { class: 'row-sub' }, [v.item.originalName, v.item.year, TMDB_KIND[v.item.kind]].filter(Boolean).join(' · ')),
+      h('div', { class: 'row-sub' }, [v.item.originalName, v.item.year, tmdbKind(v.item.kind)].filter(Boolean).join(' · ')),
       reasonLine(v),
       v.reason !== 'error' && v.error && h('div', { class: 'status-line error' }, icon('alert'), v.error),
       v.current && currentCard(v.current, poster),
@@ -1451,7 +1540,7 @@ async function viewTMDBMatch() {
       detail.replaceChildren(matchPanel(it, v));
     } catch (e) {
       if (my !== token) return;
-      detail.replaceChildren(h('div', { class: 'form-error' }, e.status === 410 ? 'Список на портале обновился — найдите фильм заново.' : e.message));
+      detail.replaceChildren(h('div', { class: 'form-error' }, e.status === 410 ? t('The portal list has changed. Search for the movie again.') : e.message));
     }
     if (detail.scrollIntoView) detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -1470,24 +1559,24 @@ async function viewTMDBMatch() {
         ? h('div', { class: 'list' }, items.map((it) => h('button', { class: 'row row-button', type: 'button', onclick: () => openEntry(it) },
           h('div', { class: 'row-main' },
             h('div', { class: 'row-title' }, it.name),
-            h('div', { class: 'row-sub' }, [TMDB_KIND[it.kind], it.year].filter(Boolean).join(' · '))),
+            h('div', { class: 'row-sub' }, [tmdbKind(it.kind), it.year].filter(Boolean).join(' · '))),
           icon('chevron'))))
-        : h('p', { class: 'hint' }, 'На портале ничего не нашлось. Попробуйте часть названия.'));
+        : h('p', { class: 'hint' }, t('Nothing found on the portal. Try part of the title.')));
     } catch (e) {
       if (my !== token) return;
       results.replaceChildren(h('div', { class: 'form-error' }, e.status === 404 && !e.json
-        ? 'Поиск по порталу появится в следующей версии Dreaminator на ресивере.'
+        ? t('Portal search comes with the next Dreaminator version on the receiver.')
         : e.message));
     }
   };
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') find(); });
 
   return h('section', {}, head,
-    h('p', { class: 'hint' }, 'Найдите фильм или сериал портала и выберите для него запись TMDB. Выбор хранится на ресивере и переживает перезапуск.'),
+    h('p', { class: 'hint' }, t('Find a movie or series from the portal and pick its TMDB entry. The choice is stored on the receiver and survives a restart.')),
     h('div', { class: 'card section-card' },
-      sources.length > 1 && h('div', { class: 'field' }, h('label', {}, 'Портал'), portal),
+      sources.length > 1 && h('div', { class: 'field' }, h('label', {}, t('Portal')), portal),
       seg,
-      h('div', { class: 'tmdb-search' }, q, h('button', { class: 'btn btn-primary', onclick: find }, icon('search'), 'Найти'))),
+      h('div', { class: 'tmdb-search' }, q, h('button', { class: 'btn btn-primary', onclick: find }, icon('search'), t('Search')))),
     results,
     detail,
     tmdbNotice());
@@ -1513,12 +1602,24 @@ for (const a of document.querySelectorAll('.nav a')) a.prepend(icon(a.dataset.ic
 // A stale search would hide the group or playlist the user just opened.
 window.addEventListener('hashchange', () => { closeChannelMenu(); ui.q = ''; window.scrollTo(0, 0); render(); });
 
+// index.html carries the English text; translate it once the language is known.
+function translatePage() {
+  const tabs = { channels: t('Channels'), lists: t('My lists'), sources: t('Playlists'), settings: t('Settings') };
+  for (const a of document.querySelectorAll('.nav a')) {
+    if (tabs[a.dataset.tab]) a.replaceChildren(icon(a.dataset.icon), tabs[a.dataset.tab]);
+  }
+  const loading = $('#view > .loading');
+  if (loading) loading.textContent = t('Loading…');
+}
+
 (async function boot() {
+  await loadLanguage();
+  translatePage();
   try {
     await refreshState(false);
   } catch (e) {
-    $('#view').replaceChildren(emptyState('Нет связи с Dreaminator', 'Проверьте, что ресивер включён и планшет в той же сети Wi-Fi.',
-      h('button', { class: 'btn btn-primary', onclick: () => location.reload() }, 'Повторить')));
+    $('#view').replaceChildren(emptyState(t('No connection to Dreaminator'), t('Check that the receiver is on and the tablet is on the same Wi-Fi network.'),
+      h('button', { class: 'btn btn-primary', onclick: () => location.reload() }, t('Retry'))));
     return;
   }
   render();

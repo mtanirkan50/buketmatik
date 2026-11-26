@@ -3,6 +3,7 @@ package stalker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata" // the receiver may lack zoneinfo for the portal's timezone
+
+	"dreaminator/internal/i18n"
 )
 
 type Genre struct {
@@ -287,13 +290,13 @@ func (c *Client) Resolve(ctx context.Context, ch Channel) (string, error) {
 		Error any    `json:"error"`
 	}
 	if json.Unmarshal(payload, &link) != nil {
-		return "", fmt.Errorf("портал вернул непонятную ссылку")
+		return "", i18n.Error("The portal returned an unexpected link")
 	}
 	if link.Error != nil && fmt.Sprint(link.Error) != "" && fmt.Sprint(link.Error) != "false" {
-		return "", fmt.Errorf("портал не выдал ссылку: %v", link.Error)
+		return "", errors.New(i18n.T("The portal gave no link: %v", link.Error))
 	}
 	if strings.TrimSpace(link.Cmd) == "" {
-		return "", fmt.Errorf("портал не выдал ссылку на канал")
+		return "", i18n.Error("The portal gave no link for the channel")
 	}
 	return c.streamURL(link.Cmd, ch.Cmd), nil
 }

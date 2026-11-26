@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 // ---- where the tablet finds us ----
@@ -109,27 +111,37 @@ type Summary struct {
 	Problems        []string `json:"problems"`
 }
 
-var ruMonths = []string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
-
 // humanWhen says when something happened the way the tablet UI does.
 func humanWhen(t, now time.Time) string {
 	d := now.Sub(t)
 	switch {
 	case d < time.Minute:
-		return "только что"
+		return i18n.T("just now")
 	case d < time.Hour:
-		return fmt.Sprintf("%d мин назад", int(d.Minutes()))
+		n := int(d.Minutes())
+		return i18n.N(n, "%d minute ago", "%d minutes ago", n)
 	}
 	clock := t.Format("15:04")
 	y1, m1, d1 := t.Date()
 	y2, m2, d2 := now.Date()
 	if y1 == y2 && m1 == m2 && d1 == d2 {
-		return "сегодня в " + clock
+		return i18n.T("today at %s", clock)
 	}
 	if yy, ym, yd := now.AddDate(0, 0, -1).Date(); y1 == yy && m1 == ym && d1 == yd {
-		return "вчера в " + clock
+		return i18n.T("yesterday at %s", clock)
 	}
-	return fmt.Sprintf("%d %s в %s", d1, ruMonths[m1-1], clock)
+	return i18n.T("%[1]s at %[2]s", dayMonth(t), clock)
+}
+
+// dayMonth is a date without the year: "5 March", "5 Mart", "5. März".
+func dayMonth(t time.Time) string {
+	return i18n.T("%[1]d %[2]s", t.Day(), i18n.MonthName(t.Month()))
+}
+
+// fullDate is a date with the year: "5 March 2027", "5 Mart 2027",
+// "5. März 2027".
+func fullDate(t time.Time) string {
+	return i18n.T("%[1]d %[2]s %[3]d", t.Day(), i18n.MonthName(t.Month()), t.Year())
 }
 
 func (a *App) Summary() Summary {
@@ -159,7 +171,7 @@ func (a *App) Summary() Summary {
 			newest = src.UpdatedAt
 		}
 		if src.Error != "" {
-			s.Problems = append(s.Problems, fmt.Sprintf("«%s»: %s", src.Name, src.Error))
+			s.Problems = append(s.Problems, i18n.T("“%[1]s”: %[2]s", src.Name, src.Error))
 		}
 		warnings, expiry := accountWarnings(src, now)
 		s.Problems = append(s.Problems, warnings...)
@@ -167,7 +179,7 @@ func (a *App) Summary() Summary {
 			soonest = src.Account.Expires
 			s.Subscription = expiry
 			if len(a.st.Sources) > 1 {
-				s.Subscription = fmt.Sprintf("«%s» %s", src.Name, expiry)
+				s.Subscription = i18n.T("“%[1]s” %[2]s", src.Name, expiry)
 			}
 		}
 	}
@@ -187,21 +199,31 @@ func (a *App) Summary() Summary {
 		s.LastApplyText = humanWhen(*a.st.LastApply, now)
 	}
 	if a.st.LastApplyError != "" {
-		s.Problems = append(s.Problems, "Отправка на ТВ: "+a.st.LastApplyError)
+		s.Problems = append(s.Problems, i18n.T("Send to TV: %s", a.st.LastApplyError))
+	}
+	if a.st.ProvisionError != "" {
+		s.Problems = append(s.Problems, "config.xml: "+a.st.ProvisionError)
+	}
+	if w := a.playerWarning(a.st.Settings); w != "" {
+		s.Problems = append(s.Problems, w)
 	}
 	e := a.st.EPG
 	switch {
 	case e.Running:
-		s.EPGText = "обновляется…"
+		s.EPGText = i18n.T("updating…")
 	case e.UpdatedAt != nil && e.Wanted > 0:
-		s.EPGText = fmt.Sprintf("есть у %d из %d каналов, обновлена %s", e.Matched, e.Wanted, humanWhen(*e.UpdatedAt, now))
+		s.EPGText = i18n.N(e.Wanted, "for %[1]d of %[2]d channel, updated %[3]s", "for %[1]d of %[2]d channels, updated %[3]s",
+			e.Matched, e.Wanted, humanWhen(*e.UpdatedAt, now))
+	case e.UpdatedAt != nil && s.Channels > 0:
+		// The lists have channels, but no playlist gives a guide for them.
+		s.EPGText = i18n.T("no guide link for the channels in the lists")
 	case e.UpdatedAt != nil:
-		s.EPGText = "в списках пока нет каналов"
+		s.EPGText = i18n.T("no channels in the lists yet")
 	default:
-		s.EPGText = "ещё не загружалась"
+		s.EPGText = i18n.T("not loaded yet")
 	}
 	if e.Error != "" {
-		s.Problems = append(s.Problems, "Программа передач: "+e.Error)
+		s.Problems = append(s.Problems, i18n.T("Programme guide: %s", e.Error))
 	}
 	s.Busy = s.Refreshing || e.Running
 	return s
@@ -228,7 +250,7 @@ func (a *App) RefreshAll(ctx context.Context) bool {
 			a.RefreshSource(ctx, id)
 		}
 		if err := a.Apply(ctx); err != nil {
-			a.log.Printf("обновление по запросу: %v", err)
+			a.log.Printf("refresh on request: %v", err)
 		}
 	}()
 	return true

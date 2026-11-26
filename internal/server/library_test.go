@@ -54,7 +54,7 @@ func TestLibraryRoutes(t *testing.T) {
 	}
 	mir := page.Items[0]
 	var fav app.FavoriteResult
-	if code := call("POST", "/api/catalog/favorites", map[string]string{"id": mir.ID}, &fav); code != 200 || !fav.Fav || !fav.Channel || fav.List != "Избранное" {
+	if code := call("POST", "/api/catalog/favorites", map[string]string{"id": mir.ID}, &fav); code != 200 || !fav.Fav || !fav.Channel || fav.List != "Favorites" {
 		t.Fatalf("add %d %+v", code, fav)
 	}
 	call("GET", "/api/catalog/"+src.ID+"/items?type=itv&page=1", nil, &page)
@@ -85,7 +85,7 @@ func TestLibraryRoutes(t *testing.T) {
 	if len(rows.Items) != 1 || !rows.Items[0].Fav {
 		t.Fatalf("recent rows %+v", rows.Items)
 	}
-	// What the TV sends on close: the channel list "Избранное" reaches Enigma2.
+	// What the TV sends on close: the channel list "Favorites" reaches Enigma2.
 	if code := call("POST", "/api/apply", nil, nil); code != 200 {
 		t.Fatalf("apply %d", code)
 	}
@@ -93,7 +93,7 @@ func TestLibraryRoutes(t *testing.T) {
 	sawFavorites := false
 	for _, b := range bouquets {
 		data, _ := os.ReadFile(b)
-		if strings.Contains(string(data), "#NAME Избранное") && strings.Contains(string(data), "stream.example/mir.ts") {
+		if strings.Contains(string(data), "#NAME Favorites") && strings.Contains(string(data), "stream.example/mir.ts") {
 			sawFavorites = true
 		}
 	}

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 type Result struct {
@@ -74,25 +76,25 @@ func Probe(ctx context.Context, rawURL string, o Options) Result {
 func describe(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "поток не ответил вовремя"
+		return i18n.T("The stream did not answer in time")
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {
 		if ue.Timeout() {
-			return "поток не ответил вовремя"
+			return i18n.T("The stream did not answer in time")
 		}
 		var dns *net.DNSError
 		text := strings.ToLower(ue.Err.Error())
 		switch {
 		case errors.As(err, &dns):
-			return "нет связи с сервером потока: адрес сервера не найден"
+			return i18n.T("No connection to the stream server: the server address was not found")
 		case errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(text, "refused") || strings.Contains(text, "errno 111"):
 			// errno 111 is what QEMU user mode reports for a refused connect.
-			return "нет связи с сервером потока: подключение отклонено (канал выключен или ссылка устарела)"
+			return i18n.T("No connection to the stream server: the connection was refused (the channel is off or the link is outdated)")
 		case strings.Contains(text, "certificate") || strings.Contains(text, "tls"):
-			return "нет связи с сервером потока: ошибка HTTPS-сертификата (можно отключить проверку в настройках)"
+			return i18n.T("No connection to the stream server: HTTPS certificate error (the check can be turned off in the settings)")
 		}
-		return "нет связи с сервером потока"
+		return i18n.T("No connection to the stream server")
 	}
 	return err.Error()
 }
@@ -100,7 +102,7 @@ func describe(err error) string {
 func (r *Result) get(ctx context.Context, u string, o Options) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, fmt.Errorf("неверная ссылка: %w", err)
+		return nil, fmt.Errorf(i18n.T("Invalid link: %w"), err)
 	}
 	if o.UserAgent != "" {
 		req.Header.Set("User-Agent", o.UserAgent)
@@ -113,7 +115,7 @@ func (r *Result) get(ctx context.Context, u string, o Options) (*http.Response, 
 	r.Host = resp.Request.URL.Host
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		resp.Body.Close()
-		return nil, fmt.Errorf("сервер потока ответил %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return nil, errors.New(i18n.T("The stream server answered %d %s", resp.StatusCode, http.StatusText(resp.StatusCode)))
 	}
 	return resp, nil
 }
@@ -138,7 +140,7 @@ func (r *Result) run(ctx context.Context, u string, o Options) error {
 		return r.hls(ctx, resp.Request.URL, br, o, "")
 	case strings.Contains(ct, "dash+xml") || strings.HasSuffix(resp.Request.URL.Path, ".mpd"):
 		r.Format = "DASH (.mpd)"
-		return errors.New("это поток DASH — проигрыватель Enigma2 его обычно не показывает")
+		return i18n.Error("This is a DASH stream — the Enigma2 player usually does not show it")
 	}
 	return r.media(br, o, start)
 }
@@ -178,7 +180,7 @@ func (r *Result) hls(ctx context.Context, base *url.URL, body io.Reader, o Optio
 	resolve := func(ref string) (string, error) {
 		u, err := base.Parse(strings.TrimSpace(ref))
 		if err != nil {
-			return "", fmt.Errorf("плейлист HLS с битой ссылкой")
+			return "", i18n.Error("The HLS playlist has a broken link")
 		}
 		return u.String(), nil
 	}
@@ -195,7 +197,7 @@ func (r *Result) hls(ctx context.Context, base *url.URL, body io.Reader, o Optio
 		return r.hls(ctx, resp.Request.URL, resp.Body, o, codecs)
 	}
 	if segment == "" {
-		return errors.New("плейлист HLS пустой")
+		return i18n.Error("The HLS playlist is empty")
 	}
 	r.codecsFromHLS(codecs)
 	if mapURI != "" {
@@ -208,7 +210,7 @@ func (r *Result) hls(ctx context.Context, base *url.URL, body io.Reader, o Optio
 	start := time.Now()
 	resp, err := r.get(ctx, segURL, o)
 	if err != nil {
-		return fmt.Errorf("сегмент потока: %w", err)
+		return fmt.Errorf(i18n.T("Stream segment: %w"), err)
 	}
 	defer resp.Body.Close()
 	if r.Format == "" {
@@ -283,7 +285,7 @@ func (r *Result) media(br *bufio.Reader, o Options, start time.Time) error {
 		r.Mbps = float64(len(buf)) * 8 / secs / 1e6
 	}
 	if len(buf) < 188 {
-		return errors.New("поток открылся, но данных почти нет")
+		return i18n.Error("The stream opened, but there is almost no data")
 	}
 	switch {
 	case isTS(buf):
@@ -298,7 +300,7 @@ func (r *Result) media(br *bufio.Reader, o Options, start time.Time) error {
 			r.Format = "fMP4"
 		}
 	case r.Format == "":
-		r.Format = "неизвестный формат"
+		r.Format = i18n.T("unknown format")
 	}
 	r.OK = true
 	return nil
@@ -409,15 +411,15 @@ func (r *Result) streamType(st byte, desc []byte) {
 
 func (r *Result) addWarnings() {
 	if r.Video == "H.265 (HEVC)" {
-		r.Warnings = append(r.Warnings, "Видео в H.265: DM520 поддерживает HEVC до Full HD. Совместимость конкретного профиля и потока зависит от прошивки; проверьте воспроизведение на ресивере.")
+		r.Warnings = append(r.Warnings, i18n.T("H.265 video: the DM520 supports HEVC up to Full HD. Whether this profile and stream work depends on the firmware; check playback on the receiver."))
 	}
 	if strings.Contains(r.Format, "fMP4") {
-		r.Warnings = append(r.Warnings, "Поток в формате fMP4: старые версии GStreamer на ресивере могут его не показать — попробуйте проигрыватель ServiceApp в настройках.")
+		r.Warnings = append(r.Warnings, i18n.T("fMP4 stream: older GStreamer versions on the receiver may not show it — try the ServiceApp player in the settings."))
 	}
 	if r.OK && r.FirstByteMS > 5000 {
-		r.Warnings = append(r.Warnings, "Сервер долго отвечает — канал будет включаться медленно.")
+		r.Warnings = append(r.Warnings, i18n.T("The server is slow to answer — the channel will be slow to start."))
 	}
 	if r.OK && strings.HasPrefix(r.Format, "HLS") && r.Mbps > 0 && r.Mbps < 3 {
-		r.Warnings = append(r.Warnings, fmt.Sprintf("Загрузка всего %.1f Мбит/с — возможны подтормаживания.", r.Mbps))
+		r.Warnings = append(r.Warnings, i18n.T("Download only %.1f Mbit/s — playback may stutter.", r.Mbps))
 	}
 }

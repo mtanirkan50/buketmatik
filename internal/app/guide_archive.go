@@ -3,13 +3,13 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
 
 	"dreaminator/internal/enigma"
 	"dreaminator/internal/epg"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 )
 
@@ -27,7 +27,7 @@ import (
 
 const archiveDay = 24 * time.Hour
 
-var ErrCatalogArchive = errors.New("этой передачи нет в архиве")
+var ErrCatalogArchive = i18n.Error("This programme is not in the archive")
 
 func (a *App) archiveGuidePath() string { return filepath.Join(a.cfg.DataDir, "guide-archive.gob") }
 
@@ -50,13 +50,13 @@ func (a *App) loadArchiveGuide() {
 	data, err := os.ReadFile(a.archiveGuidePath())
 	if err != nil {
 		if !os.IsNotExist(err) {
-			a.log.Printf("архив программы не прочитан: %v", err)
+			a.log.Printf("guide archive not read: %v", err)
 		}
 		return
 	}
 	g, _, err := epg.DecodeGuide(bytes.NewReader(data))
 	if err != nil {
-		a.log.Printf("архив программы не прочитан: %v", err)
+		a.log.Printf("guide archive not read: %v", err)
 		return
 	}
 	a.guide.mu.Lock()
@@ -142,7 +142,7 @@ func (a *App) archiveBuilt(idx *epg.Index, now time.Time) {
 	var buf bytes.Buffer
 	if err := g.Encode(&buf, nil); err == nil {
 		if err := enigma.WriteFileAtomic(a.archiveGuidePath(), buf.Bytes()); err != nil {
-			a.log.Printf("архив программы не сохранён: %v", err)
+			a.log.Printf("guide archive not saved: %v", err)
 		}
 	}
 	gi.mu.Lock()
@@ -229,7 +229,7 @@ func (a *App) CatalogPlayArchive(ctx context.Context, id, key, entry string, sta
 		a.mu.Unlock()
 		return ArchivePlayback{}, ErrCatalogExpired
 	}
-	channel, serviceType := *ch, a.st.Settings.ServiceType
+	channel, serviceType := *ch, a.playerType(a.st.Settings)
 	a.mu.Unlock()
 	if channel.Catchup == nil {
 		return ArchivePlayback{}, ErrCatalogArchive

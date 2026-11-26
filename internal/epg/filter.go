@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"dreaminator/internal/i18n"
 )
 
 const (
@@ -63,8 +65,9 @@ var noise = map[string]bool{"hd": true, "fhd": true, "uhd": true, "sd": true, "4
 // annotations some playlists append to channel names.
 var qualityTag = regexp.MustCompile(`\[[^\]]*\]|\(\s*\d{3,4}[pi]\s*\)|\b\d{3,4}[pi]\b`)
 
-// Normalize makes channel names comparable: "Первый канал HD" and
-// "первый-канал" both become "первыйканал".
+// Normalize makes channel names comparable: "Das Erste HD" and "das-erste"
+// both become "daserste". The Cyrillic yo is folded into ye, as playlists
+// and guides spell the same name either way.
 func Normalize(name string) string {
 	name = qualityTag.ReplaceAllString(name, " ")
 	var tokens []string
@@ -261,7 +264,7 @@ func FilterIndex(r io.Reader, prefix string, wants []Want, w io.Writer, now time
 			break
 		}
 		if err != nil {
-			return res, fmt.Errorf("файл программы повреждён: %w", err)
+			return res, fmt.Errorf(i18n.T("The guide file is damaged: %w"), err)
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {

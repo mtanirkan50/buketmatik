@@ -1,9 +1,16 @@
 // Existing Enigma2 bouquets stay outside Dreaminator playlist state. Keep a
 // draft per file so polling/navigation cannot silently discard an edit.
-export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, emptyState, plural }) {
+
+// English stand-ins for app.js's t()/tn(), used when none are passed in
+// (e.g. by tests): only fill the {name} placeholders.
+const fill = (text, vars) => (vars ? text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : text);
+const english = (text, vars) => fill(text, vars);
+const englishN = (n, one, other, vars) => fill(n === 1 ? one : other, { n, ...vars });
+
+export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, emptyState, t = english, tn = englishN }) {
   const drafts = new Map();
   const views = new Map();
-  const entries = (n) => plural(n, 'запись', 'записи', 'записей');
+  const entries = (n) => tn(n, '{n} entry', '{n} entries');
   const path = (id) => `/api/receiver-bouquets/${encodeURIComponent(id)}`;
   const changed = (d) => d.name !== d.saved.name || JSON.stringify(d.channels.map((c) => c.id)) !== JSON.stringify((d.saved.channels || []).map((c) => c.id));
   const draft = (b, warning = '') => ({ saved: b, name: b.name, channels: [...(b.channels || [])], warning, busy: false });
@@ -15,9 +22,10 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
 
   const confirmRemove = (b) => {
     const d = drafts.get(b.id);
-    return confirmDialog('Удалить букет с ресивера?', b.error
-      ? `Файл букета «${b.name}» недоступен. Если его нет на ресивере, запись о нём уберётся из списка букетов.`
-      : `Букет «${b.name}» (${entries(b.count)}) пропадёт с телевизора. Если его создал плагин провайдера, тот может вернуть букет при следующем обновлении.${d && changed(d) ? ' Несохранённый черновик тоже пропадёт.' : ''}`);
+    return confirmDialog(t('Delete the bouquet from the receiver?'), b.error
+      ? t('The bouquet file for “{name}” cannot be read. If it is gone from the receiver, its entry is removed from the bouquet list.', { name: b.name })
+      : t('The bouquet “{name}” ({entries}) will disappear from the TV. If a provider plugin created it, that plugin may bring it back on its next update.', { name: b.name, entries: entries(b.count) })
+        + (d && changed(d) ? ` ${t('The unsaved draft will be lost too.')}` : ''));
   };
   // Resolves to true once the bouquet is gone from the receiver.
   const remove = async (b) => {
@@ -26,12 +34,12 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
       drafts.delete(b.id);
       views.delete(b.id);
       listWarning = result.warning || '';
-      toast(listWarning ? 'Удалено. Нужно повторить обновление на ТВ.' : `Букет «${b.name}» удалён`);
+      toast(listWarning ? t('Deleted. The TV refresh needs to be retried.') : t('Bouquet “{name}” deleted', { name: b.name }));
       return true;
     } catch (e) { fail(e); return false; }
   };
   const rename = async (b) => {
-    const name = await promptDialog('Переименовать букет', 'Новое название', b.name);
+    const name = await promptDialog(t('Rename bouquet'), t('New name'), b.name);
     if (!name || name === b.name) return;
     try {
       const result = await api.post(`${path(b.id)}/rename`, { revision: b.revision, name });
@@ -39,7 +47,7 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
       const d = drafts.get(b.id);
       if (d && d.saved.revision === b.revision) { d.saved = result.bouquet; d.name = result.bouquet.name; }
       listWarning = result.warning || '';
-      toast(listWarning ? 'Переименовано. Нужно повторить обновление на ТВ.' : 'Букет переименован');
+      toast(listWarning ? t('Renamed. The TV refresh needs to be retried.') : t('Bouquet renamed'));
     } catch (e) { fail(e); }
     render();
   };
@@ -47,30 +55,30 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
   async function list() {
     let bouquets;
     try { bouquets = await api.get('/api/receiver-bouquets'); }
-    catch (e) { return h('div', { class: 'warn-box' }, `Не удалось прочитать букеты ресивера: ${e.message}`); }
+    catch (e) { return h('div', { class: 'warn-box' }, t('Could not read the receiver bouquets: {error}', { error: e.message })); }
     const retry = h('button', { class: 'btn', onclick: async () => {
       retry.disabled = true;
-      try { await api.post('/api/receiver-bouquets/reload'); listWarning = ''; toast('Списки обновлены на телевизоре'); }
+      try { await api.post('/api/receiver-bouquets/reload'); listWarning = ''; toast(t('Lists updated on the TV')); }
       catch (e) { fail(e); }
       render();
-    } }, 'Повторить обновление на ТВ');
+    } }, t('Retry TV refresh'));
     return h('div', { class: 'receiver-section' },
-      h('h2', {}, 'Букеты ресивера'),
-      h('p', { class: 'hint' }, 'Существующие списки из OpenWebif и других плагинов. Откройте букет для редактирования или создания своей копии.'),
+      h('h2', {}, t('Receiver bouquets')),
+      h('p', { class: 'hint' }, t('Existing lists from OpenWebif and other plugins. Open a bouquet to edit it or to make your own copy.')),
       listWarning && h('div', { class: 'warn-box' }, h('span', {}, listWarning), retry),
       bouquets.length ? h('div', { class: 'cards' }, bouquets.map((b) =>
         h('div', { class: 'card list-card' },
           h('button', { class: 'list-open', disabled: !!b.error, onclick: () => go('lists', 'receiver', b.id) },
             h('div', { class: 'row-main' },
               h('div', { class: 'row-title' }, b.name),
-              h('div', { class: 'row-sub' }, b.error || `${entries(b.count)}${drafts.has(b.id) && changed(drafts.get(b.id)) ? ' · есть черновик' : ''}`)), icon('chevron')),
-          !b.error && h('button', { class: 'icon-btn', 'aria-label': `Переименовать ${b.name}`, onclick: () => rename(b) }, icon('edit')),
-          h('button', { class: 'icon-btn danger', 'aria-label': `Удалить ${b.name}`, onclick: async () => {
+              h('div', { class: 'row-sub' }, b.error || `${entries(b.count)}${drafts.has(b.id) && changed(drafts.get(b.id)) ? ` · ${t('unsaved draft')}` : ''}`)), icon('chevron')),
+          !b.error && h('button', { class: 'icon-btn', 'aria-label': t('Rename {name}', { name: b.name }), onclick: () => rename(b) }, icon('edit')),
+          h('button', { class: 'icon-btn danger', 'aria-label': t('Delete {name}', { name: b.name }), onclick: async () => {
             if (!await confirmRemove(b)) return;
             await remove(b);
             render();
           } }, icon('trash')))))
-        : h('p', { class: 'hint' }, 'Других ТВ-букетов на ресивере пока нет.'));
+        : h('p', { class: 'hint' }, t('There are no other TV bouquets on the receiver yet.')));
   }
 
   async function detail(id) {
@@ -80,7 +88,7 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
     const section = h('section', { class: 'receiver-editor' });
     const reloadDraft = async () => {
       if (d.busy) return;
-      if (changed(d) && !await confirmDialog('Отбросить черновик?', 'Изменения в этой вкладке ещё не сохранены на ТВ.', 'Отбросить')) return;
+      if (changed(d) && !await confirmDialog(t('Discard the draft?'), t('The changes in this tab have not been saved to the TV yet.'), t('Discard'))) return;
       d.busy = true; redraw();
       try { Object.assign(d, draft(await api.get(path(id)), d.warning)); }
       catch (e) { fail(e); }
@@ -98,16 +106,16 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
         const next = draft(b, result.warning || '');
         if (b.id === id) Object.assign(d, next);
         else drafts.set(b.id, next);
-        toast(result.warning ? 'Сохранено. Нужно повторить обновление на ТВ.' : message);
+        toast(result.warning ? t('Saved. The TV refresh needs to be retried.') : message);
         if (b.id !== id) { d.busy = false; go('lists', 'receiver', b.id); }
       } catch (e) { fail(e); }
       finally { d.busy = false; redraw(); }
     };
-    const save = () => run(() => api.put(path(id), { revision: d.saved.revision, name: d.name, order: d.channels.map((c) => c.id) }), 'Букет сохранён на телевизоре');
+    const save = () => run(() => api.put(path(id), { revision: d.saved.revision, name: d.name, order: d.channels.map((c) => c.id) }), t('Bouquet saved on the TV'));
     const copy = async () => {
       if (d.busy || changed(d)) return;
-      const name = await promptDialog('Создать копию', 'Название отдельного букета', `${d.saved.name} — копия`, 'Создать на ТВ');
-      if (name) await run(() => api.post(`${path(id)}/copy`, { revision: d.saved.revision, name }), 'Копия создана на телевизоре');
+      const name = await promptDialog(t('Make a copy'), t('Name of the separate bouquet'), t('{name} (copy)', { name: d.saved.name }), t('Create on TV'));
+      if (name) await run(() => api.post(`${path(id)}/copy`, { revision: d.saved.revision, name }), t('Copy created on the TV'));
     };
     const removeBouquet = async () => {
       if (d.busy || !await confirmRemove(d.saved)) return;
@@ -117,29 +125,29 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
     };
     const undo = async () => {
       if (d.busy || changed(d)) return;
-      if (await confirmDialog('Отменить последнее сохранение?', 'Предыдущая версия этого букета будет восстановлена на ТВ. Другие букеты останутся без изменений.', 'Восстановить')) {
-        await run(() => api.post(`${path(id)}/undo`, { revision: d.saved.revision }), 'Предыдущая версия восстановлена');
+      if (await confirmDialog(t('Undo the last save?'), t('The previous version of this bouquet will be restored on the TV. Other bouquets stay unchanged.'), t('Restore'))) {
+        await run(() => api.post(`${path(id)}/undo`, { revision: d.saved.revision }), t('Previous version restored'));
       }
     };
     const draw = () => {
       const dirty = changed(d);
-      const saveBtn = h('button', { class: 'btn btn-good', disabled: d.busy || !dirty, onclick: save }, icon('send'), d.busy ? 'Сохраняем…' : 'Сохранить на ТВ');
-      const status = h('span', { class: 'hint' }, dirty ? 'Есть изменения в черновике' : 'Все изменения сохранены');
-      const copyBtn = h('button', { class: 'btn', disabled: d.busy || dirty, onclick: copy }, icon('plus'), 'Создать копию');
-      const undoBtn = h('button', { class: 'btn', disabled: d.busy || dirty || !d.saved.canUndo, onclick: undo }, icon('back'), 'Отменить последнее сохранение');
+      const saveBtn = h('button', { class: 'btn btn-good', disabled: d.busy || !dirty, onclick: save }, icon('send'), d.busy ? t('Saving…') : t('Save to TV'));
+      const status = h('span', { class: 'hint' }, dirty ? t('The draft has unsaved changes') : t('All changes saved'));
+      const copyBtn = h('button', { class: 'btn', disabled: d.busy || dirty, onclick: copy }, icon('plus'), t('Make a copy'));
+      const undoBtn = h('button', { class: 'btn', disabled: d.busy || dirty || !d.saved.canUndo, onclick: undo }, icon('back'), t('Undo last save'));
       const nameInput = h('input', { id: 'receiver-name', type: 'text', value: d.name, maxlength: 512, disabled: d.busy, oninput: (e) => {
         d.name = e.target.value;
         const dirty = changed(d);
         saveBtn.disabled = d.busy || !dirty;
         copyBtn.disabled = d.busy || dirty;
         undoBtn.disabled = d.busy || dirty || !d.saved.canUndo;
-        status.textContent = dirty ? 'Есть изменения в черновике' : 'Все изменения сохранены';
+        status.textContent = dirty ? t('The draft has unsaved changes') : t('All changes saved');
       } });
       const rows = h('div', { class: 'list', inert: d.busy }, d.channels.map((c) =>
         h('div', { class: 'row sortable-item', 'data-id': c.id }, grip(),
           h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, c.name),
-            c.kind !== 'channel' && h('div', { class: 'row-sub' }, c.kind === 'marker' ? 'Разделитель' : 'Вложенный список')),
-          h('button', { class: 'icon-btn danger', disabled: d.busy, 'aria-label': `Убрать ${c.name}`, onclick: () => {
+            c.kind !== 'channel' && h('div', { class: 'row-sub' }, c.kind === 'marker' ? t('Separator') : t('Nested bouquet'))),
+          h('button', { class: 'icon-btn danger', disabled: d.busy, 'aria-label': t('Remove {name}', { name: c.name }), onclick: () => {
             d.channels = d.channels.filter((x) => x.id !== c.id); redraw();
           } }, icon('x')))));
       makeSortable(rows, (ids) => {
@@ -151,25 +159,25 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
       });
       section.replaceChildren(
         h('div', { class: 'view-head' },
-          h('button', { class: 'icon-btn back', 'aria-label': 'Все списки', onclick: () => go('lists') }, icon('back')),
+          h('button', { class: 'icon-btn back', 'aria-label': t('All lists'), onclick: () => go('lists') }, icon('back')),
           h('h1', {}, d.saved.name),
-          h('button', { class: 'icon-btn danger', disabled: d.busy, 'aria-label': 'Удалить букет', onclick: removeBouquet }, icon('trash'))),
-        h('p', { class: 'hint' }, 'Букет ресивера. Другой плагин может заменить его при обновлении — создайте копию, если хотите вести свой список.'),
+          h('button', { class: 'icon-btn danger', disabled: d.busy, 'aria-label': t('Delete bouquet'), onclick: removeBouquet }, icon('trash'))),
+        h('p', { class: 'hint' }, t('A receiver bouquet. Another plugin may replace it when it updates; make a copy if you want to keep your own list.')),
         h('div', { class: 'card' },
-          h('label', { for: 'receiver-name', class: 'field' }, h('span', {}, 'Название букета'), nameInput),
+          h('label', { for: 'receiver-name', class: 'field' }, h('span', {}, t('Bouquet name')), nameInput),
           h('div', { class: 'actions' }, copyBtn, undoBtn),
-          dirty && h('p', { class: 'hint' }, 'Для копирования или отката сначала сохраните либо отбросьте черновик.')),
+          dirty && h('p', { class: 'hint' }, t('To copy or undo, first save or discard the draft.'))),
         d.warning ? h('div', { class: 'warn-box' }, h('span', {}, d.warning),
           h('button', { class: 'btn', disabled: d.busy, onclick: async () => {
             d.busy = true; redraw();
-            try { await api.post('/api/receiver-bouquets/reload'); d.warning = ''; toast('Списки обновлены на телевизоре'); }
+            try { await api.post('/api/receiver-bouquets/reload'); d.warning = ''; toast(t('Lists updated on the TV')); }
             catch (e) { fail(e); }
             finally { d.busy = false; redraw(); }
-          } }, 'Повторить обновление на ТВ')) : h('span'),
+          } }, t('Retry TV refresh'))) : h('span'),
         h('div', { class: 'receiver-save actions' }, saveBtn,
-          h('button', { class: 'btn', disabled: d.busy, onclick: reloadDraft }, icon('refresh'), dirty ? 'Отбросить черновик' : 'Перечитать с ресивера'), status),
-        h('p', { class: 'hint' }, `${entries(d.channels.length)}. Перетащите за ⋮⋮, чтобы поменять порядок; × убирает запись из черновика.`),
-        d.channels.length ? rows : emptyState('Букет пуст', 'После сохранения в нём не останется каналов.'));
+          h('button', { class: 'btn', disabled: d.busy, onclick: reloadDraft }, icon('refresh'), dirty ? t('Discard draft') : t('Reload from receiver')), status),
+        h('p', { class: 'hint' }, `${entries(d.channels.length)}. ${t('Drag ⋮⋮ to change the order; × removes an entry from the draft.')}`),
+        d.channels.length ? rows : emptyState(t('The bouquet is empty'), t('After saving, it will have no channels left.')));
     };
     views.set(id, draw);
     redraw();

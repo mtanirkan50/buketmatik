@@ -3,7 +3,7 @@
 
 Enigma2 has no archive for IPTV services: a list line plays the stream on
 air. With the EPG key given to Dreaminator (Hotkey setup, or "Dreaminator —
-программа и архив" in the event info menu; the entry is registered by the
+guide and catch-up" in the event info menu; the entry is registered by the
 DreaminatorEPG plugin folder), a playlist channel with an
 archive opens the catalog's programme screen, where past programmes play
 from the provider's archive and Back returns to the channel on air. Every
@@ -15,14 +15,17 @@ from twisted.internet import threads
 
 try:
     from . import ui_api
+    from .i18n import N_, _
 except (ImportError, ValueError):
     import ui_api
+    from i18n import N_, _
 
-NAME = "Dreaminator — программа и архив"
+# English; translated where shown.
+NAME = N_("Dreaminator — guide and catch-up")
 # What the EPG key did before it was given to Dreaminator (the Hotkey
 # function id); OpenHDF's default is the single service EPG.
 NATIVE_DEFAULT = "Infobar/openSingleServiceEPG"
-CRUMB = "Программа и архив"
+CRUMB = N_("Guide and catch-up")
 TIMEOUT = 5
 BUSY = [False]  # one lookup at a time: a second press while it runs is dropped
 
@@ -105,7 +108,7 @@ def open_guide(session, found, ref, start=None):
     except (ImportError, ValueError):
         from ui_guide import GuideScreen
     source, item = found.get("source") or {}, found.get("item") or {}
-    crumbs = " › ".join(ui_api.text(x) for x in (source.get("name") or "", CRUMB) if x)
+    crumbs = " › ".join(ui_api.text(x) for x in (source.get("name") or "", _(CRUMB)) if x)
 
     def closed(*args):
         # OK on the programme on air: watch the channel. From the EPG key it
@@ -158,7 +161,7 @@ def epg(session, service=None, event=None, **kwargs):
 
     def fallback():
         if from_menu:
-            show_message(session, "Этого канала нет в плейлистах Dreaminator")
+            show_message(session, _("This channel is not in the Dreaminator playlists"))
         else:
             open_native(screen)
 

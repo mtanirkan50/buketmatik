@@ -286,7 +286,7 @@ func TestCatalogPlaylistLiveOnly(t *testing.T) {
 	a.setChannels("m3u", chans)
 	ctx := context.Background()
 	cats, err := a.CatalogCategories(ctx, "m3u", "itv", false)
-	if err != nil || len(cats) != 3 || cats[0].Name != "Все каналы" || cats[1].Name != "Детские" || cats[2].Name != "Эфир" {
+	if err != nil || len(cats) != 3 || cats[0].Name != "All channels" || cats[1].Name != "Детские" || cats[2].Name != "Эфир" {
 		t.Fatalf("categories %+v %v", cats, err)
 	}
 	for _, section := range []string{"vod", "series"} {

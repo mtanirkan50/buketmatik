@@ -40,18 +40,18 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
   const port = listener.address().port;
   await new Promise((done) => listener.close(done));
   const base = `http://127.0.0.1:${port}`;
-  const names = ['Луна', 'Северный маяк — путешествия и открытия HD',
-    'Amber Field Documentary International HD', 'Город облаков — истории и музыка',
-    'Moss & Meadow', 'Мастерская далёких миров Ultra HD',
+  const names = ['Ay', 'Kuzey Feneri — seyahatler ve keşifler HD',
+    'Amber Field Documentary International HD', 'Wolkenstadt — Geschichten und Musik',
+    'Moss & Meadow', 'Werkstatt der fernen Welten Ultra HD',
     'AReallyLongUnbrokenInventedChannelNameForLayoutChecks'];
-  const channels = names.map((name, i) => ({ id: `demo-${i}`, name, group: 'Открытия и истории', url: `${base}/demo-stream-${i}.ts` }));
+  const channels = names.map((name, i) => ({ id: `demo-${i}`, name, group: 'Discoveries and stories', url: `${base}/demo-stream-${i}.ts` }));
   const refs = channels.map(({ id, name }) => ({ source: 'demo-source', id, name }));
   const state = {
-    sources: [{ id: 'demo-source', name: 'Учебный плейлист — открытия и истории', type: 'm3u',
+    sources: [{ id: 'demo-source', name: 'Demo playlist — discoveries and stories', type: 'm3u',
       url: 'https://playlist.example.test/demo.m3u', channelCount: channels.length, refreshing: false }],
-    bouquets: [{ id: 'demo-favorites', name: 'Избранное', channels: refs },
-      { id: 'demo-empty', name: 'Для тихого вечера — новые открытия', channels: [] },
-      { id: 'demo-missing', name: 'Недоступные каналы', channels: [{ source: 'demo-source', id: 'demo-removed', name: 'Забытый сад — недоступный канал' }] }],
+    bouquets: [{ id: 'demo-favorites', name: 'Favorites', channels: refs },
+      { id: 'demo-empty', name: 'For a quiet evening — new discoveries', channels: [] },
+      { id: 'demo-missing', name: 'Unavailable channels', channels: [{ source: 'demo-source', id: 'demo-removed', name: 'Forgotten Garden — unavailable channel' }] }],
     settings: { serviceType: 4097, streamFormat: 'ts', refreshHour: -1, bouquetsOnTop: true, webifUrl: '', picons: false },
     dirty: false, epg: {}, picons: {},
   };
@@ -61,8 +61,8 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
   await writeFile(join(dir, 'data/channels/demo-source.json'), JSON.stringify(channels));
   const nativeID = 'userbouquet.demo.tv';
   await writeFile(join(dir, 'enigma2/bouquets.tv'), `#NAME TV\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "${nativeID}" ORDER BY bouquet\n`);
-  await writeFile(join(dir, 'enigma2', nativeID), '#NAME Учебный букет\n' +
-    [1, 2, 3].map(i => `#SERVICE 1:0:1:${i}:1:1:0:0:0:0:\n#DESCRIPTION Учебный канал ${i}\n`).join(''));
+  await writeFile(join(dir, 'enigma2', nativeID), '#NAME Demo bouquet\n' +
+    [1, 2, 3].map(i => `#SERVICE 1:0:1:${i}:1:1:0:0:0:0:\n#DESCRIPTION Demo channel ${i}\n`).join(''));
   service = spawn(resolve(binary), ['-listen', `127.0.0.1:${port}`, '-data', join(dir, 'data'),
     '-e2dir', join(dir, 'enigma2'), '-epgimport-dir', join(dir, 'epgimport'), '-plugin-dir', '',
     '-picon-dir', join(dir, 'picons'), '-webif', ''], { stdio: 'ignore' });
@@ -170,7 +170,7 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
       await browser('click', '.view-head h1');
       await menuClosed();
     }
-    await open('channels/demo-source/Открытия%20и%20истории', '.list > .row');
+    await open('channels/demo-source/Discoveries%20and%20stories', '.list > .row');
     await layout(width, true);
     if (width === 390) await screenshot('channels-390');
     for (const [path, selector] of [['lists', '.list-card'], ['sources', '.card'], ['settings', '.section-card'],
@@ -184,10 +184,10 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
   await browser('set', 'viewport', '390', '844');
   await open('lists/demo-missing', '.missing');
   await menuOpen();
-  assert.deepEqual(await evaluate('[...document.querySelector(".channel-secondary:popover-open").querySelectorAll("button")].map(e=>e.textContent)'), ['Убрать из списка']);
+  assert.deepEqual(await evaluate('[...document.querySelector(".channel-secondary:popover-open").querySelectorAll("button")].map(e=>e.textContent)'), ['Remove from list']);
   await browser('press', 'Escape');
   await menuClosed();
-  await open('channels/demo-source/Открытия%20и%20истории', '.list > .row');
+  await open('channels/demo-source/Discoveries%20and%20stories', '.list > .row');
   await browser('click', '.row:first-child .star');
   await browser('wait', '.row:first-child .star:not(.on)');
   assert.equal((await (await fetch(`${base}/api/state`)).json()).bouquets[0].channels.length, refs.length - 1);
@@ -197,10 +197,10 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
   await browser('wait', '--fn', 'document.querySelectorAll(".list > .row").length === 1');
   await layout(390, true);
   await menuOpen();
-  assert.equal(await evaluate('document.activeElement.textContent'), 'На ТВВключить на ТВ');
+  assert.equal(await evaluate('document.activeElement.textContent'), 'On TVPlay on TV');
   await browser('press', 'Tab');
-  assert.equal(await evaluate('document.activeElement.title'), 'Проверить поток');
-  await browser('click', '.channel-secondary:popover-open button[title="Проверить поток"]');
+  assert.equal(await evaluate('document.activeElement.title'), 'Check stream');
+  await browser('click', '.channel-secondary:popover-open button[title="Check stream"]');
   await browser('wait', '.modal .form-error');
   await menuClosed();
   assert.equal(await evaluate('document.activeElement.closest(".modal") !== null'), true, 'probe dialog receives focus');

@@ -23,6 +23,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"dreaminator/internal/i18n"
 )
 
 const (
@@ -44,15 +46,15 @@ const (
 )
 
 var (
-	ErrNoKey        = errors.New("не задан ключ API TMDB")
-	ErrUnauthorized = errors.New("TMDB не принял ключ API — проверьте его в настройках")
-	ErrNotFound     = errors.New("в TMDB такой записи нет")
-	ErrRateLimited  = errors.New("TMDB просит подождать: слишком много запросов")
-	ErrUnavailable  = errors.New("TMDB временно недоступен")
-	ErrNetwork      = errors.New("нет связи с TMDB — проверьте интернет на ресивере")
-	ErrTimeout      = errors.New("TMDB не ответил вовремя")
-	ErrMalformed    = errors.New("TMDB прислал непонятный ответ")
-	ErrTooLarge     = errors.New("ответ TMDB слишком большой")
+	ErrNoKey        = i18n.Error("No TMDB API key is set")
+	ErrUnauthorized = i18n.Error("TMDB did not accept the API key — check it in the settings")
+	ErrNotFound     = i18n.Error("TMDB has no such entry")
+	ErrRateLimited  = i18n.Error("TMDB asks to wait: too many requests")
+	ErrUnavailable  = i18n.Error("TMDB is temporarily unavailable")
+	ErrNetwork      = i18n.Error("No connection to TMDB — check the receiver's internet access")
+	ErrTimeout      = i18n.Error("TMDB did not answer in time")
+	ErrMalformed    = i18n.Error("TMDB sent an unexpected answer")
+	ErrTooLarge     = i18n.Error("The TMDB answer is too large")
 )
 
 var serviceErrors = []error{ErrNoKey, ErrUnauthorized, ErrRateLimited, ErrUnavailable, ErrNetwork, ErrTimeout, ErrMalformed, ErrTooLarge}
@@ -69,7 +71,7 @@ func IsServiceError(err error) bool {
 }
 
 // ErrFailed stands in for any error Sanitize does not know.
-var ErrFailed = errors.New("TMDB: запрос не удался")
+var ErrFailed = i18n.Error("TMDB: the request failed")
 
 // Sanitize reduces err to the bare sentinel it matches, dropping anything a
 // wrapper may have added (such as a request URL with the key). nil stays nil.

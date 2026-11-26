@@ -145,9 +145,9 @@ class PixmapCacheTest(unittest.TestCase):
 class KeyboardTest(unittest.TestCase):
     def test_typing_and_special_keys(self):
         k = m.Keyboard()
-        k.focus = m.LAYOUTS["ru"].index(u"з")
+        k.focus = m.LAYOUTS["en"].index(u"i")
         self.assertTrue(k.press())
-        self.assertEqual(k.text, u"з")
+        self.assertEqual(k.text, u"i")
         # Down from the last letter row reaches the wide keys.
         for _ in range(10):
             if k.move(0, 1) != m.MOVED:
@@ -160,7 +160,7 @@ class KeyboardTest(unittest.TestCase):
         self.assertFalse(k.press())
         k.move(1, 0)
         k.press()
-        self.assertEqual(k.layout, "en")
+        self.assertEqual(k.layout, "num")
         self.assertEqual(k.current()[0], "layout")
         self.assertEqual(k.move(1, 0), m.EDGE_RIGHT)
         self.assertEqual(k.move(0, -1), m.MOVED)

@@ -1,0 +1,9 @@
+# The receiver runs these files as they are packed: a shell script with CRLF
+# line endings fails on the box ("/bin/sh^M: not found"). Keep LF everywhere,
+# also in checkouts on Windows.
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+*.pdf binary
+*.ico binary
+*.ipk binary

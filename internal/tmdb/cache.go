@@ -3,9 +3,10 @@ package tmdb
 import (
 	"container/list"
 	"context"
-	"errors"
 	"sync"
 	"time"
+
+	"dreaminator/internal/i18n"
 )
 
 // Cache is a small LRU with per-entry expiry and an optional byte budget. The
@@ -122,7 +123,7 @@ type flight[V any] struct {
 	err  error
 }
 
-var errLookupFailed = errors.New("TMDB: внутренняя ошибка поиска")
+var errLookupFailed = i18n.Error("TMDB: internal lookup error")
 
 // Do starts fn for key unless it is already running. fn gets a context that is
 // detached from any single caller and bounded by timeout: a viewer leaving the

@@ -2,17 +2,17 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/stalker"
 )
 
-var ErrCatalogExpired = errors.New("каталог обновился — вернитесь к категориям и откройте список заново")
-var ErrCatalogInput = errors.New("неверный запрос каталога")
+var ErrCatalogExpired = i18n.Error("The catalog was updated — go back to the categories and open the list again")
+var ErrCatalogInput = i18n.Error("Invalid catalog request")
 
 const catalogPageSize = 50
 const catalogTTL = 10 * time.Minute
@@ -135,9 +135,9 @@ func (a *App) refreshCatalogLive(ctx context.Context, id string) error {
 	}
 	if err := a.RefreshSource(ctx, id); err != nil {
 		if stalkerSource {
-			return errors.New("не удалось обновить телеканалы портала")
+			return i18n.Error("Could not update the portal's TV channels")
 		}
-		return errors.New("не удалось обновить плейлист — показан сохранённый список")
+		return i18n.Error("Could not update the playlist — showing the saved list")
 	}
 	return nil
 }
@@ -147,7 +147,7 @@ func cacheCategories(cache *catalogStore, section string, cats []stalker.Catalog
 		size += len(c.ID) + len(c.Name) + 64
 	}
 	if size > 1<<20 {
-		return errors.New("список категорий слишком большой")
+		return i18n.Error("The category list is too large")
 	}
 	if cache.categoryBytes+size > 1<<20 {
 		cache.categories = map[string][]stalker.CatalogCategory{}
@@ -191,7 +191,7 @@ func (a *App) CatalogCategories(ctx context.Context, id, section string, refresh
 		return cats, nil
 	}
 	if section == "itv" {
-		cats := []stalker.CatalogCategory{{ID: "", Name: "Все каналы"}}
+		cats := []stalker.CatalogCategory{{ID: "", Name: i18n.T("All channels")}}
 		groups := map[string]bool{}
 		for _, ch := range a.channels[id] {
 			if ch.Group != "" {
@@ -366,7 +366,7 @@ func (a *App) catalogPage(ctx context.Context, id string, r pageRequest) (stalke
 		key = rec.parent
 	}
 	if len(result.Items)+len(ancestry) > catalogMaxItems || 2*pageBytes+ancestryBytes > catalogMaxBytes {
-		return empty, errors.New("страница каталога слишком большая для ресивера")
+		return empty, i18n.Error("The catalog page is too large for the receiver")
 	}
 	if len(cache.pages) >= 32 {
 		cache.pages = map[string]stalker.CatalogPage{}
@@ -428,7 +428,7 @@ func (a *App) CatalogPlayEntry(ctx context.Context, id, key, entry string) (Cata
 		// Playlist channels play their own address, the same service the
 		// channel lists write into bouquets.
 		ch := a.channel(id, rec.item.ID)
-		serviceType := a.st.Settings.ServiceType
+		serviceType := a.playerType(a.st.Settings)
 		if rec.item.Kind == "channel" && ch != nil {
 			a.noteRecentLocked(id, cache, rec)
 		}
@@ -456,7 +456,7 @@ func (a *App) CatalogPlayEntry(ctx context.Context, id, key, entry string) (Cata
 		u, err = client.ResolveCatalog(ctx, item)
 	}
 	if err != nil {
-		return CatalogPlayback{}, errors.New("не удалось получить ссылку на видео — проверьте подключение и подписку")
+		return CatalogPlayback{}, i18n.Error("Could not get the video link — check the connection and the subscription")
 	}
 	a.mu.Lock()
 	valid := a.catalogCurrent(id, cache)

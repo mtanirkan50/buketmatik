@@ -2,25 +2,28 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"dreaminator/internal/enigma"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/stalker"
 )
 
 // The library is what the TV catalog remembers about the viewer: favorite
 // films and series, and the recently started rows. Favorite channels are not
-// here: they are the channel list "Избранное", the same list the tablet
+// here: they are the channel list "Favorites", the same list the tablet
 // edits, so the TV and the receiver's channel list have one set of
 // favorites. The library lives in its own file (library.json): it changes
 // far more often than state.json, which is large.
 
-// FavoritesList is the channel list the TV adds channels to. It is found by
-// name; when the viewer renamed or deleted it, adding a channel makes it anew.
-const FavoritesList = "Избранное"
+// FavoritesList is the name of the channel list the TV adds channels to, in
+// the current language. The list is found by that name in any language;
+// when the viewer renamed or deleted it, adding a channel makes it anew.
+func FavoritesList() string { return i18n.T("Favorites") }
 
 const (
 	libraryWriteEvery = time.Minute // flash writes, at most
@@ -64,7 +67,7 @@ func (a *App) libraryPath() string { return filepath.Join(a.cfg.DataDir, "librar
 // cut) and drops rows of sources that no longer exist.
 func (a *App) loadLibrary() error {
 	f := libraryFile{}
-	if err := loadRecovering(a, a.libraryPath(), "библиотека", &f); err != nil {
+	if err := loadRecovering(a, a.libraryPath(), "library", &f); err != nil {
 		return err
 	}
 	a.lib.libraryFile = f
@@ -126,7 +129,7 @@ func (a *App) SaveLibrary() error {
 		err = enigma.WriteFileAtomicBackup(a.libraryPath(), data)
 	}
 	if err != nil {
-		a.log.Printf("не удалось сохранить библиотеку: %v", err)
+		a.log.Printf("could not save the library: %v", err)
 		a.mu.Lock()
 		a.libraryChangedLocked() // try again in a minute
 		a.mu.Unlock()
@@ -134,11 +137,31 @@ func (a *App) SaveLibrary() error {
 	return err
 }
 
-// favoritesBouquetLocked is the channel list called "Избранное", if any.
+// localizeFavoritesLocked keeps the default channel list named in the
+// interface language ("Favorites", "Favoriler", "Favoriten") when the menu
+// language changes; a list the user renamed is left alone. Callers hold a.mu.
+func (a *App) localizeFavoritesLocked() {
+	b := a.favoritesBouquetLocked()
+	if b == nil || b.Name == FavoritesList() {
+		return
+	}
+	b.Name = FavoritesList()
+	if len(b.Channels) > 0 {
+		a.touch() // the TV shows the old name until the next send
+	}
+	a.save()
+}
+
+// favoritesBouquetLocked is the channel list called "Favorites" (in any of
+// the interface languages, so a language switch keeps it), if any.
 func (a *App) favoritesBouquetLocked() *Bouquet {
+	names := i18n.Variants("Favorites")
 	for _, b := range a.st.Bouquets {
-		if strings.EqualFold(strings.TrimSpace(b.Name), FavoritesList) {
-			return b
+		name := strings.TrimSpace(b.Name)
+		for _, n := range names {
+			if strings.EqualFold(name, n) {
+				return b
+			}
 		}
 	}
 	return nil
@@ -294,11 +317,14 @@ type FavoriteResult struct {
 	Unsent bool `json:"unsent,omitempty"`
 }
 
-var errFavoritesFull = fmt.Errorf("в избранном уже %d фильмов и сериалов — уберите что-нибудь", favoritesMax)
+// errFavoritesFull is made when it is returned: its text carries a number.
+func errFavoritesFull() error {
+	return errors.New(i18n.T("There are already %d films and series in the favorites — remove some", favoritesMax))
+}
 
 // SetFavorite adds a row to the favorites or removes it. The row is named by
 // its navigation key or, once that is gone, by its persistent id. Channels go to
-// the channel list "Избранное", films and series to the library; seasons
+// the channel list "Favorites", films and series to the library; seasons
 // and episodes cannot be favorites.
 func (a *App) SetFavorite(source, key, entry string, on bool) (FavoriteResult, error) {
 	a.mu.Lock()
@@ -345,7 +371,7 @@ func (a *App) SetFavorite(source, key, entry string, on bool) (FavoriteResult, e
 	case rec.item.Kind != "movie" && rec.item.Kind != "series":
 		return FavoriteResult{}, ErrCatalogInput
 	case len(a.lib.Favorites) >= favoritesMax:
-		return FavoriteResult{}, errFavoritesFull
+		return FavoriteResult{}, errFavoritesFull()
 	}
 	a.lib.Favorites = append([]LibraryEntry{libraryEntry(source, rec.item)}, a.lib.Favorites...)
 	a.libraryChangedLocked()
@@ -353,7 +379,7 @@ func (a *App) SetFavorite(source, key, entry string, on bool) (FavoriteResult, e
 }
 
 func (a *App) setChannelFavoriteLocked(source, channel string, on bool) (FavoriteResult, error) {
-	res := FavoriteResult{Channel: true, List: FavoritesList, Fav: on}
+	res := FavoriteResult{Channel: true, List: FavoritesList(), Fav: on}
 	b := a.favoritesBouquetLocked()
 	pos := -1
 	if b != nil {
@@ -374,7 +400,7 @@ func (a *App) setChannelFavoriteLocked(source, channel string, on bool) (Favorit
 			return FavoriteResult{}, ErrCatalogExpired
 		}
 		if b == nil {
-			b = &Bouquet{ID: newID(), Name: FavoritesList, Channels: []ChannelRef{}}
+			b = &Bouquet{ID: newID(), Name: FavoritesList(), Channels: []ChannelRef{}}
 			a.st.Bouquets = append([]*Bouquet{b}, a.st.Bouquets...)
 			res.Created = true
 		}
@@ -414,7 +440,7 @@ func (a *App) MarkLibrary(cards *CatalogCards) {
 	}
 }
 
-// ---- the library on the TV: "Избранное" and "Недавние" ----
+// ---- the library on the TV: "Favorites" and "Recent" ----
 
 // HomeCategory is a category of a library list, with its number of rows.
 type HomeCategory struct {
@@ -423,7 +449,7 @@ type HomeCategory struct {
 	Count int    `json:"count"`
 }
 
-// CatalogHome is the summary behind the rail's "Избранное" and "Недавние".
+// CatalogHome is the summary behind the rail's "Favorites" and "Recent".
 type CatalogHome struct {
 	Favorites []HomeCategory `json:"favorites"`
 	Recent    []HomeCategory `json:"recent"`
@@ -431,7 +457,15 @@ type CatalogHome struct {
 }
 
 var homeLists = map[string]bool{"favorites": true, "recent": true}
-var homeCategoryNames = map[string]string{"itv": "Каналы", "video": "Фильмы и сериалы"}
+var homeCategories = map[string]bool{"itv": true, "video": true}
+
+// homeCategoryName is the title of a library category on the TV.
+func homeCategoryName(id string) string {
+	if id == "itv" {
+		return i18n.T("Channels")
+	}
+	return i18n.T("Films and series")
+}
 
 type homeRow struct {
 	source  string
@@ -442,14 +476,14 @@ type homeRow struct {
 func (a *App) CatalogHome() CatalogHome {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := CatalogHome{List: FavoritesList}
+	out := CatalogHome{List: FavoritesList()}
 	if b := a.favoritesBouquetLocked(); b != nil {
 		out.List = b.Name
 	}
 	for list := range homeLists {
 		cats := []HomeCategory{}
 		for _, id := range []string{"itv", "video"} {
-			cats = append(cats, HomeCategory{ID: id, Name: homeCategoryNames[id], Count: len(a.homeRowsLocked(list, id))})
+			cats = append(cats, HomeCategory{ID: id, Name: homeCategoryName(id), Count: len(a.homeRowsLocked(list, id))})
 		}
 		if list == "favorites" {
 			out.Favorites = cats
@@ -498,7 +532,7 @@ func (a *App) homeRowsLocked(list, category string) []homeRow {
 // (card, seasons, pictures, play), like the keys of a listed row.
 func (a *App) CatalogHomeItems(list, category string, page int) (cards CatalogCards, err error) {
 	empty := CatalogCards{Items: []CatalogCard{}, Page: page}
-	if !homeLists[list] || homeCategoryNames[category] == "" || page < 1 || page > 1000 {
+	if !homeLists[list] || !homeCategories[category] || page < 1 || page > 1000 {
 		return empty, ErrCatalogInput
 	}
 	if category == "itv" {

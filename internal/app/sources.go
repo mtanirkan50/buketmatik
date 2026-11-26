@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"dreaminator/internal/enigma"
 	"dreaminator/internal/fetch"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/playlist"
 	"dreaminator/internal/stalker"
 )
@@ -42,13 +42,13 @@ func (in *SourceInput) validate() error {
 	switch in.Type {
 	case "m3u":
 		if !validURL(in.URL) {
-			return errors.New("нужна ссылка на плейлист, начинающаяся с http:// или https://")
+			return i18n.Error("A playlist link starting with http:// or https:// is needed")
 		}
 		in.Server, in.Username, in.Password = "", "", ""
 	case "xtream":
 		in.Server = playlist.NormalizeServer(in.Server)
 		if !validURL(in.Server) || in.Username == "" || in.Password == "" {
-			return errors.New("для Xtream нужны адрес сервера, логин и пароль")
+			return i18n.Error("Xtream needs the server address, the username and the password")
 		}
 		in.URL = ""
 	case "file":
@@ -56,7 +56,7 @@ func (in *SourceInput) validate() error {
 		in.URL, in.Server, in.Username, in.Password = "", "", "", ""
 	case "stalker":
 		if _, err := stalker.Candidates(in.Server); err != nil || in.Server == "" {
-			return errors.New("нужен адрес портала, например http://portal.example/stalker_portal/c/")
+			return i18n.Error("The portal address is needed, for example http://portal.example/stalker_portal/c/")
 		}
 		mac, err := stalker.NormalizeMAC(in.MAC)
 		if err != nil {
@@ -67,12 +67,12 @@ func (in *SourceInput) validate() error {
 			in.Server = "http://" + in.Server
 		}
 	default:
-		return errors.New("неизвестный тип плейлиста")
+		return i18n.Error("Unknown playlist type")
 	}
 	if urls := playlist.SplitURLs(in.EPGURL); len(urls) > 0 {
 		for _, u := range urls {
 			if !validURL(u) {
-				return fmt.Errorf("ссылка на программу передач %q должна начинаться с http:// или https://", u)
+				return errors.New(i18n.T("The programme guide link %q must start with http:// or https://", u))
 			}
 		}
 		in.EPGURL = strings.Join(urls, ", ")
@@ -88,7 +88,7 @@ func (in *SourceInput) validate() error {
 		if p, err := url.Parse(host); err == nil && p.Host != "" {
 			in.Name = p.Hostname()
 		} else {
-			in.Name = "Плейлист"
+			in.Name = i18n.T("Playlist")
 		}
 	}
 	return nil
@@ -104,6 +104,7 @@ func (a *App) AddSource(in SourceInput) (*Source, error) {
 	a.st.Sources = append(a.st.Sources, s)
 	a.save()
 	cp := *s
+	cp.Stalker = nil // the portal token never leaves the receiver
 	a.mu.Unlock()
 	go a.RefreshSource(a.bg, s.ID)
 	return &cp, nil
@@ -134,12 +135,13 @@ func (a *App) UpdateSource(id string, in SourceInput) (*Source, error) {
 	// leave the source without anything to read.
 	if (s.Type == "file") != (in.Type == "file") {
 		a.mu.Unlock()
-		return nil, errors.New("тип плейлиста из файла менять нельзя — удалите его и добавьте заново")
+		return nil, i18n.Error("The type of an uploaded playlist cannot be changed — delete it and add it again")
 	}
 	applyInput(s, in)
 	delete(a.catalogs, id)
 	a.save()
 	cp := *s
+	cp.Stalker = nil // the portal token never leaves the receiver
 	a.mu.Unlock()
 	go a.RefreshSource(a.bg, id)
 	return &cp, nil
@@ -200,7 +202,7 @@ func (a *App) download(ctx context.Context, src Source, s Settings) (playlist.Re
 	case "file":
 		rc, err := fetch.Open(ctx, o, "file://"+a.uploadPath(src.ID))
 		if err != nil {
-			return playlist.Result{}, errors.New("файл плейлиста не найден на ресивере — загрузите его заново")
+			return playlist.Result{}, i18n.Error("The playlist file is not on the receiver — upload it again")
 		}
 		defer rc.Close()
 		return playlist.ParseM3U(rc)
@@ -210,7 +212,7 @@ func (a *App) download(ctx context.Context, src Source, s Settings) (playlist.Re
 		x := playlist.Xtream{Server: src.Server, Username: src.Username, Password: src.Password, Format: s.StreamFormat}
 		return x.Fetch(ctx, o)
 	}
-	return playlist.Result{}, fmt.Errorf("неизвестный тип %q", src.Type)
+	return playlist.Result{}, errors.New(i18n.T("Unknown type %q", src.Type))
 }
 
 // RefreshSource downloads a source again and swaps in the new channel list.
@@ -246,7 +248,7 @@ func (a *App) RefreshSource(ctx context.Context, id string) error {
 	src.Refreshing = false
 	if err != nil {
 		src.Error = err.Error()
-		a.log.Printf("плейлист %q: %v", src.Name, err)
+		a.log.Printf("playlist %q: %v", src.Name, err)
 		a.save()
 		return err
 	}
@@ -263,12 +265,15 @@ func (a *App) RefreshSource(ctx context.Context, id string) error {
 		a.touch()
 	}
 	a.setChannels(id, res.Channels)
+	if src.Provisioned != "" {
+		a.syncAutoBouquetsLocked(id)
+	}
 	if data, err := json.Marshal(res.Channels); err == nil {
 		if err := enigma.WriteFileAtomic(a.cachePath(id), data); err != nil {
-			a.log.Printf("не удалось сохранить каналы: %v", err)
+			a.log.Printf("could not save the channels: %v", err)
 		}
 	}
-	a.log.Printf("плейлист %q обновлён: %d каналов", src.Name, len(res.Channels))
+	a.log.Printf("playlist %q updated: %d channels", src.Name, len(res.Channels))
 	return a.save()
 }
 
@@ -308,7 +313,9 @@ type Group struct {
 	Count int    `json:"count"`
 }
 
-const noGroup = "Без группы"
+// noGroup names the group of channels that have none. It is also a key: the
+// web UI sends it back to filter, and automatic bouquets are made per group.
+func noGroup() string { return i18n.T("No group") }
 
 func (a *App) Groups(sourceID string) ([]Group, error) {
 	a.mu.Lock()
@@ -318,10 +325,11 @@ func (a *App) Groups(sourceID string) ([]Group, error) {
 	}
 	pos := map[string]int{}
 	groups := []Group{}
+	none := noGroup()
 	for _, c := range a.channels[sourceID] {
 		g := c.Group
 		if g == "" {
-			g = noGroup
+			g = none
 		}
 		i, ok := pos[g]
 		if !ok {
@@ -354,6 +362,7 @@ func (a *App) Channels(sourceID, group, query string, limit int) ChannelPage {
 	defer a.mu.Unlock()
 	q := strings.ToLower(strings.TrimSpace(query))
 	page := ChannelPage{Items: []ChannelView{}}
+	none := noGroup()
 	for _, s := range a.st.Sources {
 		if sourceID != "" && s.ID != sourceID {
 			continue
@@ -361,7 +370,7 @@ func (a *App) Channels(sourceID, group, query string, limit int) ChannelPage {
 		for _, c := range a.channels[s.ID] {
 			g := c.Group
 			if g == "" {
-				g = noGroup
+				g = none
 			}
 			if group != "" && g != group {
 				continue

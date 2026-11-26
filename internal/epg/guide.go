@@ -273,7 +273,8 @@ func (g *Guide) Encode(w io.Writer, refs map[string]GuideRef) error {
 	return gob.NewEncoder(w).Encode(&out)
 }
 
-var errSavedGuide = errors.New("сохранённая программа передач повреждена")
+// errSavedGuide only reaches the log.
+var errSavedGuide = errors.New("the saved guide is damaged")
 
 // DecodeGuide reads what Encode wrote.
 func DecodeGuide(r io.Reader) (*Guide, map[string]GuideRef, error) {

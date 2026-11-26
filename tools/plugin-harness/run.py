@@ -491,13 +491,13 @@ def main():
     print("url:", to_text(url))
     print("status:\n" + to_text(status))
     assert to_text(url).startswith("http://"), url
-    assert u"Программа передач" in to_text(status), status
+    assert u"Programme guide" in to_text(status), status
     assert screen["qr"].instance.pixmap, "QR code was not loaded"
     assert screen.timer.active in (3000, 10000), screen.timer.active
 
     screen["actions"].actions["green"]()
     print("green:", to_text(screen["status"].getText()))
-    assert u"Готово" in to_text(screen["status"].getText()), screen["status"].getText()
+    assert u"Done" in to_text(screen["status"].getText()), screen["status"].getText()
 
     screen["actions"].actions["yellow"]()
     time.sleep(0.5)
@@ -517,7 +517,7 @@ def main():
     plugin.BASE = "http://127.0.0.1:1"
     screen.poll()
     print("offline:", to_text(screen["status"].getText()).split("\n")[0])
-    assert u"не отвечает" in to_text(screen["status"].getText())
+    assert u"not responding" in to_text(screen["status"].getText())
 
     screen.close()
     assert screen.closed and screen.timer.active is None

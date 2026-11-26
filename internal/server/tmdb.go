@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"dreaminator/internal/app"
+	"dreaminator/internal/i18n"
 	"dreaminator/internal/tmdb"
 )
 
@@ -34,7 +35,7 @@ func (s *server) tmdbRoutes(mux *http.ServeMux) {
 		}
 		// An empty body tests the stored key.
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "неверный запрос"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": i18n.T("Invalid request")})
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

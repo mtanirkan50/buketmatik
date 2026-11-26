@@ -29,6 +29,11 @@ from Plugins.Plugin import PluginDescriptor
 from Screens.Screen import Screen
 from Tools.LoadPixmap import LoadPixmap
 
+try:
+    from .i18n import _, _n
+except (ImportError, ValueError):
+    from i18n import _, _n
+
 BASE = "http://127.0.0.1:8088"
 QR_PATH = "/tmp/dreaminator-qr.png"
 PY2 = sys.version_info[0] == 2
@@ -96,7 +101,14 @@ def api(path, post=False, timeout=10):
 
 
 def summary():
-    return native(json.loads(api("/api/summary", timeout=5)))
+    s = native(json.loads(api("/api/summary", timeout=5)))
+    # The web interface asks for a password from other devices; the box
+    # itself may read it, so the TV can show it next to the address.
+    try:
+        s["login"] = native(json.loads(api("/api/web-login", timeout=5)))
+    except Exception:
+        pass
+    return s
 
 
 def error_text(failure):
@@ -105,7 +117,7 @@ def error_text(failure):
         try:
             return native(json.loads(err.read())["error"])
         except Exception:
-            return "ошибка %s" % err.code
+            return _("Error {code}", code=err.code)
     reason = getattr(err, "reason", None) or err
     return "%s" % reason
 
@@ -143,28 +155,36 @@ def scale_skin(skin, width):
 
 
 def describe(s, busy):
+    """Status lines; the service's own texts (times, problems) arrive translated."""
     lines = []
+    login = s.get("login") or {}
+    if login.get("password"):
+        lines.append(_("Login: {user} / {password}", user=login.get("user") or "admin", password=login["password"]))
+        lines.append("")
     if busy:
         lines.append(busy)
     elif s.get("refreshing"):
-        lines.append("Обновляю плейлисты…")
+        lines.append(_("Refreshing playlists…"))
     if not s.get("sources"):
-        lines.append("Плейлистов пока нет — добавьте их с планшета.")
+        lines.append(_("No playlists yet — add them from your tablet."))
     else:
-        when = s.get("lastRefreshText") or "ещё не загружались"
-        lines.append("Плейлистов: %d, обновлены %s" % (s["sources"], when))
-        lines.append("Каналов в ваших списках: %d" % s.get("channels", 0))
+        if s.get("lastRefreshText"):
+            lines.append(_n(s["sources"], "{n} playlist, refreshed {when}", "{n} playlists, refreshed {when}",
+                            when=s["lastRefreshText"]))
+        else:
+            lines.append(_n(s["sources"], "{n} playlist, not loaded yet", "{n} playlists, not loaded yet"))
+        lines.append(_("Channels in your lists: {n}", n=s.get("channels", 0)))
     if s.get("subscription"):
-        lines.append("Подписка: %s" % s["subscription"])
+        lines.append(_("Subscription: {text}", text=s["subscription"]))
     if s.get("dirty"):
-        lines.append("Есть изменения, не отправленные на ТВ — зелёная кнопка.")
+        lines.append(_("Some changes are not on the TV yet — press green."))
     elif s.get("lastApplyText"):
-        lines.append("Списки отправлены на ТВ %s" % s["lastApplyText"])
-    lines.append("Программа передач: %s" % s.get("epgText", ""))
+        lines.append(_("Lists sent to the TV: {when}", when=s["lastApplyText"]))
+    lines.append(_("Programme guide: {status}", status=s.get("epgText", "")))
     problems = s.get("problems") or []
     if problems:
         lines.append("")
-        lines.append("Внимание:")
+        lines.append(_("Attention:"))
         for p in problems[:3]:
             lines.append("• " + p)
     return "\n".join(lines)
@@ -177,14 +197,14 @@ class DreaminatorScreen(Screen):
         Screen.__init__(self, session)
         self.setTitle("Dreaminator")
         self["qr"] = Pixmap()
-        self["qrhint"] = Label("Наведите камеру планшета,\nчтобы открыть Dreaminator")
-        self["urllabel"] = Label("Адрес для планшета и компьютера:")
+        self["qrhint"] = Label(_("Point the tablet's camera here\nto open Dreaminator"))
+        self["urllabel"] = Label(_("Address for tablet and computer:"))
         self["url"] = Label("…")
-        self["status"] = Label("Подключаюсь к Dreaminator…")
-        self["key_red"] = Label("Закрыть")
-        self["key_green"] = Label("Отправить на ТВ")
-        self["key_yellow"] = Label("Обновить плейлисты")
-        self["key_blue"] = Label("Перезапустить")
+        self["status"] = Label(_("Connecting to Dreaminator…"))
+        self["key_red"] = Label(_("Close"))
+        self["key_green"] = Label(_("Send to TV"))
+        self["key_yellow"] = Label(_("Refresh playlists"))
+        self["key_blue"] = Label(_("Restart"))
         self["actions"] = ActionMap(["OkCancelActions", "ColorActions"], {
             "ok": self.close,
             "cancel": self.close,
@@ -219,7 +239,7 @@ class DreaminatorScreen(Screen):
         if self.closed:
             return
         url = s.get("url") or ""
-        self["url"].setText(url or "нет адреса — проверьте сеть")
+        self["url"].setText(url or _("no address — check the network"))
         if url and url != self.qr_url:
             self.load_qr(url)
         self["status"].setText(describe(s, self.busy))
@@ -228,9 +248,9 @@ class DreaminatorScreen(Screen):
     def unreachable(self, failure):
         if self.closed:
             return
-        self["status"].setText("Сервис Dreaminator не отвечает.\n"
-                               "Нажмите синюю кнопку, чтобы перезапустить его.\n\n"
-                               "Подробности для сына: %s" % error_text(failure))
+        self["status"].setText("\n".join((_("The Dreaminator service is not responding"),
+                                          _("Press the blue button to restart it."), "",
+                                          _("Technical details: {error}", error=error_text(failure)))))
         self.later(5000)
 
     def load_qr(self, url):
@@ -241,7 +261,7 @@ class DreaminatorScreen(Screen):
             with open(QR_PATH, "wb") as f:
                 f.write(data)
 
-        threads.deferToThread(fetch).addCallbacks(lambda _: self.show_qr(url), lambda _: None)
+        threads.deferToThread(fetch).addCallbacks(lambda unused: self.show_qr(url), lambda unused: None)
 
     def show_qr(self, url):
         if self.closed:
@@ -259,7 +279,7 @@ class DreaminatorScreen(Screen):
         self.busy = busy
         self["status"].setText(busy)
 
-        def ok(_):
+        def ok(unused):
             self.busy = None
             if not self.closed:
                 self["status"].setText(done_text)
@@ -268,24 +288,24 @@ class DreaminatorScreen(Screen):
         def fail(failure):
             self.busy = None
             if not self.closed:
-                self["status"].setText("Не получилось: %s" % error_text(failure))
+                self["status"].setText(_("That did not work: {error}", error=error_text(failure)))
                 self.later(8000)
 
         threads.deferToThread(api, path, True, timeout).addCallbacks(ok, fail)
 
     def apply(self):
-        self.run("Отправляю списки на ТВ…", "/api/apply", 90, "Готово! Списки обновлены на ТВ.")
+        self.run(_("Sending the lists to the TV…"), "/api/apply", 90, _("Done! The lists on the TV are up to date."))
 
     def refresh(self):
-        self.run("Обновляю плейлисты…", "/api/refresh-all", 10, "Обновляю плейлисты…")
+        self.run(_("Refreshing playlists…"), "/api/refresh-all", 10, _("Refreshing playlists…"))
 
     def restart(self):
         if self.busy:
             return
-        self.busy = "Перезапускаю сервис Dreaminator…"
+        self.busy = _("Restarting the Dreaminator service…")
         self["status"].setText(self.busy)
 
-        def restarted(_):
+        def restarted(unused):
             self.busy = None
             self.later(3000)
 
@@ -305,7 +325,7 @@ def dev_reload():
     except ImportError:
         again = reload  # noqa: F821 (Python 2 builtin)
     # keymap.xml is not read again: long OK needs an Enigma2 restart.
-    for name in ("ui_theme", "ui_models", "ui_api", "ui_trace", "ui_library", "ui_images", "ui_widgets", "ui_dialogs", "ui_detail",
+    for name in ("i18n", "ui_theme", "ui_models", "ui_api", "ui_trace", "ui_library", "ui_images", "ui_widgets", "ui_dialogs", "ui_detail",
                  "ui_guide", "ui_search", "ui_shell", "ui_epgkey", "ui_bouquet"):
         for prefix in (__name__.rpartition(".")[0] + ".", ""):
             module = sys.modules.get(prefix + name if prefix != "." else name)
@@ -354,7 +374,7 @@ def archive_session(reason, **kwargs):
 
 
 def Plugins(**kwargs):
-    description = "Каталог Stalker и управление IPTV с планшета"
+    description = _("Stalker catalog and IPTV control from your tablet")
     entries = [
         PluginDescriptor(name="Dreaminator", description=description,
                          where=PluginDescriptor.WHERE_PLUGINMENU, icon="plugin.png", fnc=main),
@@ -363,7 +383,7 @@ def Plugins(**kwargs):
     ]
     where = getattr(PluginDescriptor, "WHERE_CHANNEL_CONTEXT_MENU", None)
     if where is not None:
-        entries.append(PluginDescriptor(name="Архив Dreaminator", description="Записи выбранного канала",
+        entries.append(PluginDescriptor(name=_("Dreaminator catch-up"), description=_("Catch-up of the selected channel"),
                                         where=where, fnc=archive))
     else:
         entries.append(PluginDescriptor(where=PluginDescriptor.WHERE_SESSIONSTART, fnc=archive_session))

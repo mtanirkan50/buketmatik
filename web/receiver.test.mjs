@@ -113,7 +113,6 @@ test('reopening a bouquet during save updates and re-enables the visible editor'
     promptDialog: async () => null,
     confirmDialog: async () => true,
     emptyState: (title) => h('div', {}, title),
-    plural: (count) => String(count),
   });
 
   await render();
@@ -121,13 +120,13 @@ test('reopening a bouquet during save updates and re-enables the visible editor'
   const input = find(root, (el) => el.id === 'receiver-name');
   input.value = 'After';
   input.oninput({ target: input });
-  const saveButton = button(root, 'Сохранить на ТВ');
+  const saveButton = button(root, 'Save to TV');
   assert.equal(saveButton.disabled, false);
   const saving = saveButton.onclick();
   assert.deepEqual(submitted, { revision: 'revision-before', name: 'After', order: [] });
 
   // Navigate away and then back while the original request is still pending.
-  find(root, (el) => el['aria-label'] === 'Все списки').onclick();
+  find(root, (el) => el['aria-label'] === 'All lists').onclick();
   await renderPending;
   assert.equal(originalSection.isConnected, false);
   visibleID = id;
@@ -146,13 +145,13 @@ test('reopening a bouquet during save updates and re-enables the visible editor'
   assert.equal(visibleInput.disabled, false, 'the current editor must re-enable after the save');
   assert.equal(visibleInput.value, 'After');
   assert.equal(find(root, (el) => el.tag === 'h1').textContent, 'After');
-  assert.equal(button(root, 'Создать копию').disabled, false);
-  assert.equal(button(root, 'Отменить последнее сохранение').disabled, false);
+  assert.equal(button(root, 'Make a copy').disabled, false);
+  assert.equal(button(root, 'Undo last save').disabled, false);
 
   // A further edit must use the committed revision, not the detached draft.
   visibleInput.value = 'Another edit';
   visibleInput.oninput({ target: visibleInput });
-  const nextSave = button(root, 'Сохранить на ТВ');
+  const nextSave = button(root, 'Save to TV');
   assert.equal(nextSave.disabled, false);
   const savingAgain = nextSave.onclick();
   assert.equal(submitted.revision, 'revision-after');
@@ -224,7 +223,6 @@ test('renaming from the list keeps an open draft; deleting drops it', async (t) 
     promptDialog: async () => 'After',
     confirmDialog: async (title, text) => { confirms.push(text); return true; },
     emptyState: (title) => h('div', {}, title),
-    plural: (count) => String(count),
   });
   const show = async (next) => { view = next; await render(); };
   const click = async (label) => {
@@ -236,31 +234,31 @@ test('renaming from the list keeps an open draft; deleting drops it', async (t) 
 
   // An unsaved draft that drops channel B.
   await show('detail');
-  await click('Убрать B');
+  await click('Remove B');
   await show('list');
-  await click('Переименовать Before');
+  await click('Rename Before');
   assert.deepEqual(calls.pop(), ['post', `/api/receiver-bouquets/${id}/rename`, { revision: 'r1', name: 'After' }]);
 
   await show('detail');
   assert.equal(find(root, (el) => el.tag === 'h1').textContent, 'After');
   assert.equal(find(root, (el) => el.id === 'receiver-name').value, 'After');
-  await button(root, 'Сохранить на ТВ').onclick();
+  await button(root, 'Save to TV').onclick();
   assert.deepEqual(calls.pop(), ['put', `/api/receiver-bouquets/${id}`, { revision: 'r2', name: 'After', order: ['0'] }],
     'the draft must survive the rename and save against the new revision');
 
   // Dirty again, then delete from the list.
   current = { ...current, channels };
   await show('detail');
-  await button(root, 'Перечитать с ресивера').onclick();
-  await click('Убрать A');
+  await button(root, 'Reload from receiver').onclick();
+  await click('Remove A');
   await show('list');
-  await click('Удалить After');
-  assert.match(confirms.at(-1), /Несохранённый черновик/);
+  await click('Delete After');
+  assert.match(confirms.at(-1), /unsaved draft will be lost/);
   assert.deepEqual(calls.pop(), ['del', `/api/receiver-bouquets/${id}?revision=r3`]);
 
   current = { ...current, channels };
   await show('detail');
-  assert.ok(find(root, (el) => el['aria-label'] === 'Убрать A'), 'the deleted bouquet\'s draft must not come back');
+  assert.ok(find(root, (el) => el['aria-label'] === 'Remove A'), 'the deleted bouquet\'s draft must not come back');
   assert.deepEqual(errors, []);
 });
 
@@ -306,9 +304,8 @@ test('deleting from the editor recovers from errors and surfaces reload warnings
     promptDialog: async () => null,
     confirmDialog: async () => true,
     emptyState: (title) => h('div', {}, title),
-    plural: (count) => String(count),
   });
-  const trash = () => find(root, (el) => el['aria-label'] === 'Удалить букет');
+  const trash = () => find(root, (el) => el['aria-label'] === 'Delete bouquet');
 
   await render();
   await trash().onclick();
@@ -320,10 +317,45 @@ test('deleting from the editor recovers from errors and surfaces reload warnings
   await trash().onclick();
   await renderPending;
   assert.equal(view, 'list');
-  const retry = button(root, 'Повторить обновление на ТВ');
+  const retry = button(root, 'Retry TV refresh');
   assert.match(find(root, (el) => el.class === 'warn-box').textContent, /reload failed/);
   await retry.onclick();
   await renderPending;
   assert.deepEqual(reloads, ['/api/receiver-bouquets/reload']);
   assert.equal(find(root, (el) => el.class === 'warn-box'), undefined, 'a successful retry clears the warning');
+});
+
+test('texts go through the t/tn passed in by app.js', async (t) => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { addEventListener() {} };
+  t.after(() => {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  });
+
+  // A tiny German catalog in the shape of i18n/de.json.
+  const catalog = {
+    'Save to TV': 'Am TV speichern',
+    'Remove {name}': '{name} entfernen',
+    '{n} entries': { one: '{n} Eintrag', other: '{n} Einträge' },
+  };
+  const fill = (text, vars = {}) => text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+  const tr = (text, vars) => fill(typeof catalog[text] === 'string' ? catalog[text] : text, vars);
+  const tn = (n, one, other, vars) => {
+    const v = catalog[other];
+    return fill(v ? (n === 1 ? v.one : v.other) : (n === 1 ? one : other), { n, ...vars });
+  };
+  const bouquet = { id: 'userbouquet.x.tv', name: 'Sport', revision: 'r1', count: 1, canUndo: false,
+    channels: [{ id: '0', name: 'A', kind: 'channel' }] };
+  const ui = receiverUI({
+    h, api: { get: async () => structuredClone(bouquet) },
+    icon: () => null, grip: () => null, makeSortable() {}, go() {}, render() {}, toast() {}, fail() {},
+    promptDialog: async () => null, confirmDialog: async () => true,
+    emptyState: (title) => h('div', {}, title),
+    t: tr, tn,
+  });
+  const root = await ui.detail(bouquet.id);
+  assert.ok(button(root, 'Am TV speichern'));
+  assert.ok(find(root, (el) => el['aria-label'] === 'A entfernen'));
+  assert.ok(find(root, (el) => el.tag === 'p' && el.textContent.startsWith('1 Eintrag. ')));
 });

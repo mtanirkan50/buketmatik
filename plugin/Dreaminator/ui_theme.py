@@ -9,6 +9,11 @@ from __future__ import absolute_import, division
 
 import os
 
+try:
+    from .i18n import N_
+except (ImportError, ValueError):
+    from i18n import N_
+
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Palette (IPTVnator dark graphite; one accent for focus everywhere).
@@ -37,21 +42,21 @@ SAFE_Y = 48
 
 RAIL_W = 152
 RAIL_OPEN_W = 440
-RAIL_ITEMS = [  # key, label, y
-    ("favorites", "Избранное", 180),
-    ("recent", "Недавние", 268),
-    ("portal", "Портал", 356),
-    ("live", "Live TV", 444),
-    ("vod", "Фильмы", 532),
-    ("series", "Сериалы", 620),
-    ("search", "Поиск", 708),
-    ("settings", "Настройки", 880),
-    ("about", "О приложении", 968),
+RAIL_ITEMS = [  # key, label (English: translated where shown), y
+    ("favorites", N_("Favorites"), 180),
+    ("recent", N_("Recents"), 268),
+    ("portal", N_("Portal"), 356),
+    ("live", N_("Live TV"), 444),
+    ("vod", N_("Movies"), 532),
+    ("series", N_("Series"), 620),
+    ("search", N_("Search"), 708),
+    ("settings", N_("Settings"), 880),
+    ("about", N_("About"), 968),
 ]
 RAIL_ICON = {"favorites": "star", "recent": "recent", "portal": "portal", "live": "live", "vod": "film", "series": "series",
              "search": "search", "settings": "settings", "about": "info"}
 # Favorite marks: on a channel row (blended over the row, not over a
-# picture) and on a poster (an opaque tile, like the "Сериал" badge: no
+# picture) and on a poster (an opaque tile, like the "Series" badge: no
 # alpha-blending over a decoded picture).
 STAR_ROW = 30
 STAR_BADGE = 34
@@ -100,7 +105,7 @@ KEYBOARD = {"x": 200, "y": 272, "cols": 7, "key_w": 72, "key_h": 60, "gap": 8}
 SEARCH_GRID = dict(GRID, x=820, y=232, cols=5, rows=2, pw=184, ph=268, gap_x=24, gap_y=12, text=True,
                    title_gap=10, title_h=64, meta_h=28)
 SEARCH_LIVE = dict(LIVE, x=820, y=232, w=1020, rows=10, pill="pill_search_live")
-SEARCH_SCOPES = [("vod", "Фильмы"), ("series", "Сериалы"), ("live", "Live TV")]
+SEARCH_SCOPES = [("vod", N_("Movies")), ("series", N_("Series")), ("live", N_("Live TV"))]
 
 # Detail screen.
 DETAIL = {"backdrop_x": 640, "backdrop_w": 1280, "backdrop_h": 720, "poster_x": 96, "poster_y": 120,
@@ -279,7 +284,9 @@ def clip(text, limit):
     space = cut.rfind(" ")
     if space > limit // 2:
         cut = cut[:space]
-    return cut.rstrip(" ,.;:-–—") + u"…"
+    # u"": on Python 2 a byte-string argument with dashes would be decoded
+    # as ASCII and fail for every long text.
+    return cut.rstrip(u" ,.;:-–—") + u"…"
 
 
 if __name__ == "__main__":

@@ -16,6 +16,11 @@ except ImportError:  # Python 3
     from urllib.parse import quote, urlencode
     from urllib.request import Request, urlopen
 
+try:
+    from .i18n import _
+except (ImportError, ValueError):
+    from i18n import _
+
 PY2 = sys.version_info[0] == 2
 BASE = "http://127.0.0.1:8088"
 
@@ -149,8 +154,9 @@ def problem(failure):
             kind = kind or "input"
         else:
             kind = kind or "provider"
-        return Problem(kind, text(native(message)) or "Ошибка %d" % err.code)
+        # The service words its errors in the TV's language itself.
+        return Problem(kind, text(native(message)) or _("Error {code}", code=err.code))
     if isinstance(err, (URLError, IOError, OSError)):
-        return Problem("service", "Сервис Dreaminator не отвечает")
+        return Problem("service", _("The Dreaminator service is not responding"))
     # Never show exception text: it may carry addresses with tokens.
-    return Problem("internal", "Не удалось обработать ответ сервиса")
+    return Problem("internal", _("Could not read the service's answer"))

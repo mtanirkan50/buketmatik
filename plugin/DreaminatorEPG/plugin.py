@@ -26,8 +26,10 @@ def epg(session, service=None, event=None, **kwargs):
 def Plugins(**kwargs):
     try:
         from Plugins.Extensions.Dreaminator import ui_epgkey
+        from Plugins.Extensions.Dreaminator.i18n import _
     except ImportError:
         import ui_epgkey
+        from i18n import _
     ui_epgkey.register_config()
-    return [PluginDescriptor(name=ui_epgkey.NAME, description="Прошедшие передачи из архива провайдера",
+    return [PluginDescriptor(name=_(ui_epgkey.NAME), description=_("Past programmes from the provider's catch-up"),
                              where=PluginDescriptor.WHERE_EVENTINFO, fnc=epg)]
