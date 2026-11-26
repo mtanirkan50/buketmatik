@@ -15,7 +15,7 @@ package epg
 //
 //	GOOS=linux GOARCH=mipsle GOMIPS=softfloat go test -c -o epg.test ./internal/epg
 //	nice -n 10 ./epg.test -test.run '^$' -test.bench Filter -test.benchtime 1x
-//	EPG_READ_FILE=/etc/dreaminator/epg.xml nice -n 10 ./epg.test -test.run '^$' -test.bench ReadGuide -test.benchtime 1x
+//	EPG_READ_FILE=/etc/buketmatik/epg.xml nice -n 10 ./epg.test -test.run '^$' -test.bench ReadGuide -test.benchtime 1x
 
 import (
 	"bufio"

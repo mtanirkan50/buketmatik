@@ -1,4 +1,4 @@
-// Package app holds Dreaminator's state (sources, bouquets, settings) and the
+// Package app holds BuketMatik's state (sources, bouquets, settings) and the
 // workflows around it: refreshing playlists, pushing bouquets to Enigma2 and
 // building the EPG.
 package app
@@ -16,10 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
 var ErrNotFound = i18n.Error("Not found")

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"dreaminator/internal/enigma"
+	"buketmatik/internal/enigma"
 )
 
 const testPlaylist = `#EXTM3U url-tvg="file://%DIR%/guide.xml"
@@ -87,7 +87,7 @@ func TestEndToEnd(t *testing.T) {
 	if st.Wanted != 2 || st.Matched != 2 || st.Programmes != 2 {
 		t.Fatalf("epg status = %+v", st)
 	}
-	mapping, _ := os.ReadFile(filepath.Join(dir, "epgimport", "dreaminator.channels.xml"))
+	mapping, _ := os.ReadFile(filepath.Join(dir, "epgimport", "buketmatik.channels.xml"))
 	if strings.Count(string(mapping), "<channel ") != 2 {
 		t.Fatalf("channels.xml:\n%s", mapping)
 	}

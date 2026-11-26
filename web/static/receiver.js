@@ -1,4 +1,4 @@
-// Existing Enigma2 bouquets stay outside Dreaminator playlist state. Keep a
+// Existing Enigma2 bouquets stay outside BuketMatik playlist state. Keep a
 // draft per file so polling/navigation cannot silently discard an edit.
 
 // English stand-ins for app.js's t()/tn(), used when none are passed in

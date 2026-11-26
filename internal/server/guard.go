@@ -56,7 +56,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	user, pass, ok := r.BasicAuth()
 	if !ok || !equal(user, WebUser) || !equal(pass, g.password) {
-		w.Header().Set("WWW-Authenticate", `Basic realm="Dreaminator", charset="UTF-8"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="BuketMatik", charset="UTF-8"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

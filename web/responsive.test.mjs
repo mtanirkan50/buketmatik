@@ -8,12 +8,12 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 
 const exec = promisify(execFile);
-const binary = process.env.DREAMINATOR_WEB_BINARY;
+const binary = process.env.BUKETMATIK_WEB_BINARY;
 
 // Optional real-browser check: make web-test. No receiver or provider is used.
 test('channel names and actions remain usable across viewport sizes', { skip: !binary, timeout: 240000 }, async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dreaminator-responsive-'));
-  const session = `dreaminator-responsive-${process.pid}`;
+  const dir = await mkdtemp(join(tmpdir(), 'buketmatik-responsive-'));
+  const session = `buketmatik-responsive-${process.pid}`;
   const browser = async (...args) => {
     const { stdout } = await exec('npx', ['--yes', 'agent-browser@0.41.2', '--session', session, ...args], { timeout: 30000 });
     return stdout;
@@ -84,8 +84,8 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
     await browser('wait', selector);
   };
   const screenshot = async (name) => {
-    if (!process.env.DREAMINATOR_WEB_SCREENSHOTS) return;
-    const output = resolve(process.env.DREAMINATOR_WEB_SCREENSHOTS);
+    if (!process.env.BUKETMATIK_WEB_SCREENSHOTS) return;
+    const output = resolve(process.env.BUKETMATIK_WEB_SCREENSHOTS);
     await mkdir(output, { recursive: true });
     await browser('screenshot', join(output, `${name}.png`));
   };
@@ -317,7 +317,7 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
   await browser('wait', '--fn', 'fetch("/api/state").then(r=>r.json()).then(s=>!s.dirty)');
   await browser('wait', '--fn', 'window.orderSaves.length === 2');
   await evaluate('Promise.all(window.orderSaves)');
-  const applied = await readFile(join(dir, 'enigma2/userbouquet.dreaminator_demofavorites.tv'), 'utf8');
+  const applied = await readFile(join(dir, 'enigma2/userbouquet.buketmatik_demofavorites.tv'), 'utf8');
   assert.deepEqual([...applied.matchAll(/^#DESCRIPTION (.*)$/gm)].map(m => m[1]), sentNames, 'Send to TV includes all earlier queued reorders');
   assert.equal((await (await fetch(`${base}/api/state`)).json()).dirty, false);
   await restoreFetch();

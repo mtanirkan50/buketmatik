@@ -5,7 +5,7 @@ import sys
 import unittest
 import run as harness
 harness.install_fakes()
-sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "Dreaminator"))
+sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "BuketMatik"))
 from catalog_state import playback_url
 
 class PlaybackURLTest(unittest.TestCase):

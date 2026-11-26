@@ -23,7 +23,7 @@ func pngHeader(t *testing.T, data []byte) (depth, colorType, interlace byte) {
 // (VTi) do not load RGB-only PNGs and the whole catalog screen fails with
 // "pixmap file … not found!".
 func TestShippedArtworkIsRGBA(t *testing.T) {
-	files, _ := filepath.Glob(filepath.Join("..", "..", "plugin", "Dreaminator", "ui", "*", "*.png"))
+	files, _ := filepath.Glob(filepath.Join("..", "..", "plugin", "BuketMatik", "ui", "*", "*.png"))
 	if len(files) == 0 {
 		t.Fatal("no artwork found")
 	}

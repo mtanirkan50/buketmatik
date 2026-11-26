@@ -3,7 +3,7 @@ package app
 import (
 	"strings"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 func (a *App) CreateBouquet(name string, refs []ChannelRef) (*Bouquet, error) {

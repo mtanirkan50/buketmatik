@@ -24,7 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 const (

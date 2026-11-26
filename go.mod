@@ -1,4 +1,4 @@
-module dreaminator
+module buketmatik
 
 go 1.26.10
 

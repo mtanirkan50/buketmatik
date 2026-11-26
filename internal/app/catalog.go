@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/stalker"
 )
 
 var ErrCatalogExpired = i18n.Error("The catalog was updated — go back to the categories and open the list again")

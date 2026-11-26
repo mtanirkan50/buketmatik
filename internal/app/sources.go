@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
 type SourceInput struct {

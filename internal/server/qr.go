@@ -6,7 +6,7 @@ import (
 
 	"rsc.io/qr"
 
-	"dreaminator/internal/pngutil"
+	"buketmatik/internal/pngutil"
 )
 
 // qrPNG renders text as a QR code no larger than size pixels (quiet zone

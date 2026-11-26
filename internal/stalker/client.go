@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 const (

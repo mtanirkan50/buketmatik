@@ -54,9 +54,9 @@ jobs:
             test "$draft" = true  # Never replace an already published release.
             gh release upload "$TAG" dist/release/* --clobber
             gh release edit "$TAG" --draft=false --latest \
-              --title "Dreaminator ${TAG#v}" --notes-file "docs/releases/$TAG.md"
+              --title "BuketMatik ${TAG#v}" --notes-file "docs/releases/$TAG.md"
           else
             gh release create "$TAG" dist/release/* \
-              --verify-tag --latest --title "Dreaminator ${TAG#v}" \
+              --verify-tag --latest --title "BuketMatik ${TAG#v}" \
               --notes-file "docs/releases/$TAG.md"
           fi

@@ -1,8 +1,8 @@
 package app
 
 import (
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/playlist"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/playlist"
 )
 
 // ServiceChannel is the playlist channel behind a service the receiver

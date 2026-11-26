@@ -12,7 +12,7 @@ import unittest
 import run as harness
 
 harness.install_fakes()
-sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "Dreaminator"))
+sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "BuketMatik"))
 
 
 class Job(object):
@@ -466,7 +466,7 @@ class ShellTest(ShellBase):
         self.press("ok")
         self.assertEqual(self.session.opened[-1][0].__name__, "AboutScreen")
         self.press("up", "ok")
-        self.assertEqual(self.session.opened[-1][0].__name__, "DreaminatorScreen")
+        self.assertEqual(self.session.opened[-1][0].__name__, "BuketMatikScreen")
 
     def test_closing_releases_the_picture_decoder(self):
         s = self.open_movies()
@@ -478,7 +478,7 @@ class ShellTest(ShellBase):
 
     def test_no_sources_open_settings(self):
         self.queue.take("/api/catalog/sources").complete([])
-        self.assertEqual(self.session.opened[0][0].__name__, "DreaminatorScreen")
+        self.assertEqual(self.session.opened[0][0].__name__, "BuketMatikScreen")
 
     def test_service_down_is_reported(self):
         self.queue.take("/api/catalog/sources").error(IOError("connection refused"))
@@ -987,7 +987,7 @@ class LibraryTest(ShellBase):
         for _ in range(10):
             self.press("down")
         self.press("up", "ok")
-        self.assertEqual(self.session.opened[-1][0].__name__, "DreaminatorScreen")
+        self.assertEqual(self.session.opened[-1][0].__name__, "BuketMatikScreen")
         opened = len(self.session.opened)
         # The settings screen closes when OK goes down; its release reaches the catalog.
         self.shell["actions"].actions["ok"]()
@@ -1384,7 +1384,7 @@ class EpgKeyTest(Base):
         ui_epgkey.BUSY[0] = False
         ui_epgkey.register_config()
         from Components.config import config
-        config.plugins.Dreaminator.epgnative.value = ui_epgkey.NATIVE_DEFAULT
+        config.plugins.BuketMatik.epgnative.value = ui_epgkey.NATIVE_DEFAULT
         self.infobar = Infobar()
         self.session.current_dialog = self.infobar
         self.session.nav = Nav(EDEM_REF)
@@ -1437,11 +1437,11 @@ class EpgKeyTest(Base):
 
     def test_the_receivers_epg_is_the_one_the_key_had(self):
         from Components.config import config
-        config.plugins.Dreaminator.epgnative.value = "Infobar/openGraphEPG"
+        config.plugins.BuketMatik.epgnative.value = "Infobar/openGraphEPG"
         self.session.nav = Nav(SAT_REF)
         self.press_epg()
-        # Never Dreaminator itself (a loop), never a missing method.
-        config.plugins.Dreaminator.epgnative.value = "Plugins/Extensions/DreaminatorEPG/1"
+        # Never BuketMatik itself (a loop), never a missing method.
+        config.plugins.BuketMatik.epgnative.value = "Plugins/Extensions/BuketMatikEPG/1"
         self.press_epg()
         self.assertEqual(self.infobar.calls, ["graph", "single"])
 
@@ -1526,7 +1526,7 @@ class EpgKeyTest(Base):
         # The catalog's folder has no event info entry: Hotkey numbers
         # entries per folder, and buttons given to the catalog keep theirs.
         self.assertEqual([p.where for p in plugin.Plugins()], ["pluginmenu", "extensionsmenu", "sessionstart"])
-        epg_plugin = load_source("dreaminator_epg_plugin", os.path.join(harness.ROOT, "plugin", "DreaminatorEPG", "plugin.py"))
+        epg_plugin = load_source("buketmatik_epg_plugin", os.path.join(harness.ROOT, "plugin", "BuketMatikEPG", "plugin.py"))
         entries = epg_plugin.Plugins()
         self.assertEqual([p.where for p in entries], ["eventinfo"])
         names = entries[0].fnc.__code__.co_varnames
@@ -1537,7 +1537,7 @@ class EpgKeyTest(Base):
         self.assertEqual(entries[0].name, self.epgkey.NAME)
         self.session.nav = Nav(SAT_REF)
         entries[0].fnc(session=self.session, servicelist=object())
-        self.assertEqual(self.infobar.calls, ["single"], "the entry runs Dreaminator's EPG key")
+        self.assertEqual(self.infobar.calls, ["single"], "the entry runs BuketMatik's EPG key")
 
 
 if __name__ == "__main__":

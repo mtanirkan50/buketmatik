@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 // libraryApp has a Stalker portal with the catalog fixture and an M3U

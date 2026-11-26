@@ -18,8 +18,8 @@ import (
 
 	"golang.org/x/image/draw"
 
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/pngutil"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/pngutil"
 	_ "golang.org/x/image/webp"
 )
 

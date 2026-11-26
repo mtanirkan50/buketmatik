@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/stalker"
 )
 
 // CatalogCard is what a grid or a list row shows. Long texts (description,

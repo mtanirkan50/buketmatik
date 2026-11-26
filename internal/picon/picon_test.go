@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"dreaminator/internal/pngutil"
+	"buketmatik/internal/pngutil"
 )
 
 func TestFileName(t *testing.T) {

@@ -32,7 +32,7 @@ XMLTV `.xml`/`.gz` guides are filtered to selected channels for EPGImport, reduc
 
 The TV catalog has now/next panels, progress bars and a daily programme screen. It also covers channels outside your bouquets: a compact 36-hour XMLTV index for M3U and on-demand short guides for Xtream/Stalker. A missing guide and a failed request have different messages.
 
-Playlist logos (`tvg-logo`, Xtream `stream_icon`, Stalker `logo`) become **220×132 Enigma2 picons** for selected channels. Dreaminator reuses the directory Enigma2 already searches, or falls back to `/usr/share/enigma2/picon`. It refreshes after **Send to TV** and overnight, skips unchanged logos and removes only files listed in its own manifest. PNG, JPEG, GIF and WebP are supported. Dark logos receive a light backing for readability.
+Playlist logos (`tvg-logo`, Xtream `stream_icon`, Stalker `logo`) become **220×132 Enigma2 picons** for selected channels. BuketMatik reuses the directory Enigma2 already searches, or falls back to `/usr/share/enigma2/picon`. It refreshes after **Send to TV** and overnight, skips unchanged logos and removes only files listed in its own manifest. PNG, JPEG, GIF and WebP are supported. Dark logos receive a light backing for readability.
 
 ## Native TV catalog
 
@@ -49,7 +49,7 @@ Playback uses Enigma2's native player, normally service type **4097**. Playlist 
 | Button | Action |
 | --- | --- |
 | Arrows | Move focus between navigation, categories and content |
-| OK | Open or play; short OK acts on release with the Dreaminator keymap |
+| OK | Open or play; short OK acts on release with the BuketMatik keymap |
 | Hold OK, about one second | Toggle favorite; the card also has a favorite button |
 | Back / Exit | Go up one level while keeping position, then close |
 | CH+ / CH−, previous / next | Change page; change day in the programme guide |
@@ -101,6 +101,6 @@ Optional TMDB integration supplies localized descriptions, ratings, cast photogr
 
 ## Archive from receiver bouquets
 
-**Channel list → Menu → Архив Dreaminator** opens recordings for the selected playlist channel on OpenHDF and openATV. OK starts an available recording, including the current programme from its beginning. Future programmes stay in the guide with an explanation. Player exit returns to the same row; guide exit returns to the channel list.
+**Channel list → Menu → Архив BuketMatik** opens recordings for the selected playlist channel on OpenHDF and openATV. OK starts an available recording, including the current programme from its beginning. Future programmes stay in the guide with an explanation. Player exit returns to the same row; guide exit returns to the channel list.
 
-The existing Dreaminator programme/archive entry is also available in OpenHDF HotKey Settings and the programme-information menu. It opens catch-up directly from a playing playlist bouquet channel, while retaining native EPG for satellite and non-archive channels. [Setup and rollback](installation.md#catch-up-from-receiver-channel-lists).
+The existing BuketMatik programme/archive entry is also available in OpenHDF HotKey Settings and the programme-information menu. It opens catch-up directly from a playing playlist bouquet channel, while retaining native EPG for satellite and non-archive channels. [Setup and rollback](installation.md#catch-up-from-receiver-channel-lists).

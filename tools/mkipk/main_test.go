@@ -98,9 +98,9 @@ func TestReceiverBuildsStaySeparate(t *testing.T) {
 	for _, target := range []struct {
 		name, env, output, pack string
 	}{
-		{"ipk", "GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0", "dist/dreaminator", "dist/dreaminator_0.11.0-r3_all.ipk"},
-		{"ipk-vuuno4kse", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuuno4kse/dreaminator", "dist/dreaminator_0.11.0-r3_vuuno4kse.ipk"},
-		{"ipk-vuzero4k", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuzero4k/dreaminator", "dist/dreaminator_0.11.0-r3_vuzero4k.ipk"},
+		{"ipk", "GOOS=linux GOARCH=mipsle GOMIPS=softfloat CGO_ENABLED=0", "dist/buketmatik", "dist/buketmatik_0.11.0-r3_all.ipk"},
+		{"ipk-vuuno4kse", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuuno4kse/buketmatik", "dist/buketmatik_0.11.0-r3_vuuno4kse.ipk"},
+		{"ipk-vuzero4k", "GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0", "dist/vuzero4k/buketmatik", "dist/buketmatik_0.11.0-r3_vuzero4k.ipk"},
 	} {
 		t.Run(target.name, func(t *testing.T) {
 			cmd := exec.Command("make", "-n", "SIM_ARCH=arm64", "VERSION=0.11.0-r3", target.name)
@@ -109,7 +109,7 @@ func TestReceiverBuildsStaySeparate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("make: %v\n%s", err, out)
 			}
-			for _, want := range []string{target.env + " go build", "-o " + target.output + " ./cmd/dreaminator", "-binary " + target.output, "-out " + target.pack} {
+			for _, want := range []string{target.env + " go build", "-o " + target.output + " ./cmd/buketmatik", "-binary " + target.output, "-out " + target.pack} {
 				if !strings.Contains(string(out), want) {
 					t.Errorf("build commands lack %q:\n%s", want, out)
 				}

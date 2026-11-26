@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/picon"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/picon"
 )
 
 // Picons: channel logos as Enigma2 picon files, for the channels in the

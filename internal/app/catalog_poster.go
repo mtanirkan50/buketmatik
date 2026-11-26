@@ -1,10 +1,10 @@
 package app
 
 import (
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
 	"bytes"
 	"context"
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
 	"image"
 	"image/color"
 	_ "image/gif"

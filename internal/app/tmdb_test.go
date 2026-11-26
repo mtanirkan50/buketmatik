@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/stalker"
-	"dreaminator/internal/stalker/stalkertest"
-	"dreaminator/internal/tmdb"
-	"dreaminator/internal/tmdb/tmdbtest"
+	"buketmatik/internal/stalker"
+	"buketmatik/internal/stalker/stalkertest"
+	"buketmatik/internal/tmdb"
+	"buketmatik/internal/tmdb/tmdbtest"
 )
 
 const testTMDBKey = "SECRETkey0123456789SECRETkey0123"

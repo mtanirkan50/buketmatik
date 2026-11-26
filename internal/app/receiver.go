@@ -5,8 +5,8 @@ import (
 	"errors"
 	"path/filepath"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/i18n"
 )
 
 func (a *App) receiverStore() enigma.ReceiverStore {

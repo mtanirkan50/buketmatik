@@ -12,9 +12,12 @@ import (
 )
 
 const (
-	filePrefix = "userbouquet.dreaminator_"
-	indexFile  = "bouquets.tv"
-	backupExt  = ".dreaminator-backup"
+	filePrefix = "userbouquet.buketmatik_"
+	// legacyPrefix is what the bouquets were called before the project was
+	// renamed (Dreaminator); they are removed so the TV never lists both.
+	legacyPrefix = "userbouquet.dreaminator_"
+	indexFile    = "bouquets.tv"
+	backupExt    = ".buketmatik-backup"
 	// onid marks our fake DVB triplets so they never clash with satellite
 	// services; together with sid/tsid it is what EPGImport maps XMLTV onto.
 	onid = 0x1DE
@@ -149,7 +152,8 @@ func WriteBouquets(dir string, serviceType int, bouquets []Bouquet, top bool) er
 	}
 
 	stale, _ := filepath.Glob(filepath.Join(dir, filePrefix+"*.tv"))
-	for _, p := range stale {
+	legacy, _ := filepath.Glob(filepath.Join(dir, legacyPrefix+"*.tv"))
+	for _, p := range append(stale, legacy...) {
 		if !keep[filepath.Base(p)] {
 			os.Remove(p)
 		}
@@ -180,7 +184,7 @@ func updateIndex(path string, refs []string, top bool) error {
 		case t == "":
 		case header == "" && strings.HasPrefix(t, "#NAME"):
 			header = t
-		case strings.Contains(t, `"`+filePrefix):
+		case strings.Contains(t, `"`+filePrefix), strings.Contains(t, `"`+legacyPrefix):
 		default:
 			rest = append(rest, line)
 		}

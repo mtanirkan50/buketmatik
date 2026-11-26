@@ -8,8 +8,8 @@ import (
 	"image/jpeg"
 	"testing"
 
-	"dreaminator/internal/stalker"
-	"dreaminator/internal/tmdb/tmdbtest"
+	"buketmatik/internal/stalker"
+	"buketmatik/internal/tmdb/tmdbtest"
 )
 
 func jpegBackdrop(t *testing.T) []byte {

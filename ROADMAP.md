@@ -182,7 +182,7 @@ DM520 timing estimates came from other measured Go operations, not a receiver be
 - [ ] Verify guide-screen memory after four open/close cycles and only expected nightly flash writes.
 - [ ] Run real XMLTV/nightly benchmarks on the receiver.
 
-Cross-compile the benchmark with `GOOS=linux GOARCH=mipsle GOMIPS=softfloat go test -c -o epg.test ./internal/epg`. Run `nice -n 10 ./epg.test -test.run '^$' -test.bench Filter -test.benchtime 1x`; for the existing guide use `EPG_READ_FILE=/etc/dreaminator/epg.xml` and `-test.bench ReadGuide`. Do not place large temporary fixtures in RAM-backed `/tmp`.
+Cross-compile the benchmark with `GOOS=linux GOARCH=mipsle GOMIPS=softfloat go test -c -o epg.test ./internal/epg`. Run `nice -n 10 ./epg.test -test.run '^$' -test.bench Filter -test.benchtime 1x`; for the existing guide use `EPG_READ_FILE=/etc/buketmatik/epg.xml` and `-test.bench ReadGuide`. Do not place large temporary fixtures in RAM-backed `/tmp`.
 
 ## v0.10: favorites and recents
 
@@ -205,7 +205,7 @@ Stable IDs added approximately 34 bytes/row: a 50-channel page grew from 5.9 to 
 - [ ] Saved real-portal films/series after a receiver reboot.
 - [ ] Decide whether Favorites list matching should ignore emoji/punctuation rather than require the exact expected name.
 
-For latency tracing, open the catalog deliberately with the remote, then send OpenWebif key events and inspect `/tmp/dreaminator-ui-trace.log`. Avoid navigating the plugin menu blindly: unrelated plugins may have destructive actions. DM520 `grab` does not capture the OSD in the tested setup. GUI restart is needed to load a new `keymap.xml`; development module reload does not reload it.
+For latency tracing, open the catalog deliberately with the remote, then send OpenWebif key events and inspect `/tmp/buketmatik-ui-trace.log`. Avoid navigating the plugin menu blindly: unrelated plugins may have destructive actions. DM520 `grab` does not capture the OSD in the tested setup. GUI restart is needed to load a new `keymap.xml`; development module reload does not reload it.
 
 ## v0.11: M3U catch-up
 
@@ -256,11 +256,11 @@ Some channels advertise an archive that the provider does not actually supply. E
 
 ## EPG key from bouquet channels (0.11.1)
 
-Implemented 2026-10-11. A bouquet line remains live TV; the EPG hotkey opens Dreaminator's programme/archive screen rather than modifying native Enigma2 EPG or proxying media.
+Implemented 2026-10-11. A bouquet line remains live TV; the EPG hotkey opens BuketMatik's programme/archive screen rather than modifying native Enigma2 EPG or proxying media.
 
 - [x] `GET /api/catalog/service?ref=` resolves a playing playlist channel. Managed bouquets match stable SID/TSID (FNV32a source/channel, ONID `1DE`) even when a URL token changes. External bouquets match decoded stream addresses; unmatched services return 404.
 - [x] `/epg` accepts persistent `id`, recovering an expired navigation key.
-- [x] `WHERE_EVENTINFO` entry in its own `DreaminatorEPG` folder preserves existing catalog Hotkey numbering. Its signature remains compatible with OpenHDF event menus and Hotkey discovery.
+- [x] `WHERE_EVENTINFO` entry in its own `BuketMatikEPG` folder preserves existing catalog Hotkey numbering. Its signature remains compatible with OpenHDF event menus and Hotkey discovery.
 - [x] Unknown guide days step toward the nearest available day. Satellite services use native EPG immediately; IPTV lookup has a five-second timeout. Duplicate requests and late callbacks after leaving/zapping are ignored.
 - [x] A live programme closes back to the current broadcast; an archive opens CatalogPlayer and returns to the guide. Info/Menu uses the selected service/event, including channels without archive.
 - [x] Go service-reference parsing/matching tests, six EPG-key Python scenarios and end-to-end simulator coverage.
@@ -280,7 +280,7 @@ The original DM520 test build combined the EPG-key branch with the 0.11.0-r4 EPG
 
 Current source build **0.11.1-r5** combines the existing DM520 EPG-key work, the EPGImport IPTV-reference fix and separate MIPS/ARM packages.
 
-- [x] **Channel list → Menu → Архив Dreaminator** opens the selected IPTV channel. openATV uses `WHERE_CHANNEL_CONTEXT_MENU`; OpenHDF uses an idempotent session-start menu adapter. The existing EPG-button action and its plugin-folder numbering are preserved.
+- [x] **Channel list → Menu → Архив BuketMatik** opens the selected IPTV channel. openATV uses `WHERE_CHANNEL_CONTEXT_MENU`; OpenHDF uses an idempotent session-start menu adapter. The existing EPG-button action and its plugin-folder numbering are preserved.
 - [x] Channel parental protection is checked before opening. Unknown/non-archive channels show an explanation; late results after closing are ignored. The archive menu's OK restarts the current programme, and future programmes stay in the guide.
 - [x] All 104 Python harness checks pass under Python 2.7 and Python 3; Go vet/full tests and Node checks pass. Both packages contain identical Python plugin files, with separately validated MIPS/ARM executables.
 - [x] Installed the ARM package only on Vu+ Uno 4K SE / openATV 7.5. Opened Russian Extreme HD from the actual bouquet menu, played a past programme through native 4097, observed changing video frames at 1920×1080 and advancing playback position. HLS was finite VOD; its programme-date-time matched the requested start within two seconds.

@@ -22,12 +22,12 @@ class BouquetTest(unittest.TestCase):
             entries = plugin.Plugins()
             matches = [p for p in entries if p.where == "channelmenu"]
             self.assertEqual(len(matches), 1)
-            self.assertEqual(matches[0].name, "Dreaminator catch-up")
+            self.assertEqual(matches[0].name, "BuketMatik catch-up")
             session = Session()
             matches[0].fnc(session, service=eServiceReference(REF))
             cls, args = session.opened[-1]
             self.assertEqual((cls.__name__, args), ("BouquetArchiveScreen", (REF,)))
-            self.assertEqual([p.name for p in entries if p.where == "pluginmenu"], ["Dreaminator"])
+            self.assertEqual([p.name for p in entries if p.where == "pluginmenu"], ["BuketMatik"])
         finally:
             del PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU
 
@@ -61,7 +61,7 @@ class BouquetTest(unittest.TestCase):
         session = Session()
         menu = Context(session, Selection())
         self.assertEqual(Context.calls, 1)
-        self.assertEqual([e[0][0] for e in menu["menu"].list], ["Dreaminator catch-up", "Existing action"])
+        self.assertEqual([e[0][0] for e in menu["menu"].list], ["BuketMatik catch-up", "Existing action"])
         menu["menu"].list[0][0][1]()
         self.assertEqual(session.opened[-1][1], (REF,))
         self.assertEqual(menu.closed_with, ())
@@ -177,7 +177,7 @@ class BouquetTest(unittest.TestCase):
             screen.load()
             self.assertEqual(len(q.pending("/service")), 1)
             q.take("/service").error(http_error(404, {"error": "missing", "code": "missing"}))
-            self.assertIn("not in the Dreaminator playlists", screen["status"].getText())
+            self.assertIn("not in the BuketMatik playlists", screen["status"].getText())
             screen["actions"].actions["yellow"]()
             self.assertEqual(len(q.pending("/service")), 1)
         finally:

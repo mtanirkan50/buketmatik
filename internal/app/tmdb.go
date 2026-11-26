@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/stalker"
-	"dreaminator/internal/tmdb"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/stalker"
+	"buketmatik/internal/tmdb"
 )
 
 // TMDB decorates Stalker catalog entries with descriptions, posters and
@@ -276,7 +276,7 @@ func (a *App) tmdbEnvLocked() tmdbEnv {
 		t.hc = fetch.Client(a.fetchOptions(a.st.Settings, t.timeout))
 		t.hcTLS = a.st.Settings.InsecureTLS
 	}
-	ua := "Dreaminator/" + cmp.Or(a.cfg.Version, "dev")
+	ua := "BuketMatik/" + cmp.Or(a.cfg.Version, "dev")
 	lang := tmdbLanguage(a.st.TMDB)
 	// The default follows the receiver's menu language, which can change
 	// without a TMDB setting changing: drop what was learned in the old one.

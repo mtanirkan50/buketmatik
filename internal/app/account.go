@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/probe"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/probe"
+	"buketmatik/internal/stalker"
 )
 
 // Account is the last known subscription state of a source.

@@ -25,7 +25,7 @@ func receiverFixture(t *testing.T) (ReceiverStore, string) {
 		}
 	}
 	put(receiverID, data)
-	put("bouquets.tv", "#NAME TV\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \""+receiverID+"\" ORDER BY bouquet\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.missing.tv\" ORDER BY bouquet\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.dreaminator_abc.tv\" ORDER BY bouquet\n")
+	put("bouquets.tv", "#NAME TV\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \""+receiverID+"\" ORDER BY bouquet\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.missing.tv\" ORDER BY bouquet\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.buketmatik_abc.tv\" ORDER BY bouquet\n")
 	return s, data
 }
 
@@ -106,7 +106,7 @@ func TestReceiverRejectsInvalidDraftAndExternalChanges(t *testing.T) {
 
 func TestReceiverOnlyEditsRegisteredRegularFiles(t *testing.T) {
 	s, _ := receiverFixture(t)
-	for _, id := range []string{"../bouquets.tv", "bouquets.tv", "userbouquet.unlisted.tv", "userbouquet.dreaminator_abc.tv"} {
+	for _, id := range []string{"../bouquets.tv", "bouquets.tv", "userbouquet.unlisted.tv", "userbouquet.buketmatik_abc.tv"} {
 		if _, err := s.Read(id); err == nil {
 			t.Fatalf("accepted %q", id)
 		}
@@ -291,7 +291,7 @@ func TestReceiverDeleteMissingFileOnlyUnregisters(t *testing.T) {
 		t.Fatal(err)
 	}
 	index, _ := os.ReadFile(filepath.Join(s.Dir, indexFile))
-	if strings.Contains(string(index), "userbouquet.missing.tv") || !strings.Contains(string(index), receiverID) || !strings.Contains(string(index), "userbouquet.dreaminator_abc.tv") {
+	if strings.Contains(string(index), "userbouquet.missing.tv") || !strings.Contains(string(index), receiverID) || !strings.Contains(string(index), "userbouquet.buketmatik_abc.tv") {
 		t.Fatalf("index: %s", index)
 	}
 }
@@ -315,7 +315,7 @@ func TestReceiverDeleteKeepsOtherEntriesAndDescriptions(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("index:\n%q", got)
 	}
-	for _, id := range []string{"bouquets.tv", "../" + other, "userbouquet.dreaminator_abc.tv", "userbouquet.unlisted.tv"} {
+	for _, id := range []string{"bouquets.tv", "../" + other, "userbouquet.buketmatik_abc.tv", "userbouquet.unlisted.tv"} {
 		if err := s.Delete(id, ""); err == nil {
 			t.Fatalf("deleted %q", id)
 		}

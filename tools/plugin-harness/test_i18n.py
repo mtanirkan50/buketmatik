@@ -21,11 +21,11 @@ import unittest
 import run as harness
 
 harness.install_fakes()
-PLUGIN = os.path.join(harness.ROOT, "plugin", "Dreaminator")
+PLUGIN = os.path.join(harness.ROOT, "plugin", "BuketMatik")
 sys.path.insert(0, PLUGIN)
 import i18n  # noqa: E402
 
-SOURCES = sorted(glob.glob(os.path.join(PLUGIN, "*.py"))) + [os.path.join(harness.ROOT, "plugin", "DreaminatorEPG", "plugin.py")]
+SOURCES = sorted(glob.glob(os.path.join(PLUGIN, "*.py"))) + [os.path.join(harness.ROOT, "plugin", "BuketMatikEPG", "plugin.py")]
 LANGS = ("tr", "de")
 CYRILLIC = re.compile(u"[\u0400-\u04FF]")
 TEXT = (type(u""), str)
@@ -354,7 +354,7 @@ class LanguageTest(unittest.TestCase):
                 harness.check_bounds(skin)
                 self.assertIn(about, harness.to_text(skin))
                 harness.check_bounds(plugin.scale_skin(plugin.SKIN, width))
-            screen = plugin.DreaminatorScreen(session=None)
+            screen = plugin.BuketMatikScreen(session=None)
             self.assertEqual(u(screen["key_green"].getText()), {"tr": u"TV'ye gönder", "de": u"An TV senden"}[lang])
             screen.close()
 

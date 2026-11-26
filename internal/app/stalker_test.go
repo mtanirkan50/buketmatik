@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 func TestStalkerSource(t *testing.T) {
@@ -79,7 +79,7 @@ func TestStalkerSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Wait()
-	bq, _ := os.ReadFile(filepath.Join(dir, "e2", "userbouquet.dreaminator_"+a.st.Bouquets[0].ID+".tv"))
+	bq, _ := os.ReadFile(filepath.Join(dir, "e2", "userbouquet.buketmatik_"+a.st.Bouquets[0].ID+".tv"))
 	if !strings.Contains(string(bq), "http%3a//127.0.0.1%3a8088/stalker/st1/101#User-Agent=Mozilla/5.0 (QtEmbedded; U; Linux; C)") {
 		t.Fatalf("bouquet:\n%s", bq)
 	}

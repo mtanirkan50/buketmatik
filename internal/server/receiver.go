@@ -1,7 +1,7 @@
 package server
 
 import (
-	"dreaminator/internal/enigma"
+	"buketmatik/internal/enigma"
 	"errors"
 	"net/http"
 )

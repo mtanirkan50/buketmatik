@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // Service types 5001 (gstplayer) and 5002 (exteplayer3) only exist when the

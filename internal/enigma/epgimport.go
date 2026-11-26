@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
-const EPGSourceName = "Dreaminator"
+const EPGSourceName = "BuketMatik"
 
 var ErrNoEPGImport = i18n.Error("The EPGImport plugin is not installed on the receiver")
 
@@ -48,21 +48,26 @@ func WriteEPGImport(dir, epgURL string, mapping map[string][]string) error {
 		}
 	}
 	b.WriteString("</channels>\n")
-	if err := WriteFileAtomic(filepath.Join(dir, "dreaminator.channels.xml"), []byte(b.String())); err != nil {
+	if err := WriteFileAtomic(filepath.Join(dir, "buketmatik.channels.xml"), []byte(b.String())); err != nil {
 		return err
 	}
 
 	sources := fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
 <sources>
-  <sourcecat sourcecatname="Dreaminator">
-    <source type="gen_xmltv" nocheck="1" channels="dreaminator.channels.xml">
+  <sourcecat sourcecatname="BuketMatik">
+    <source type="gen_xmltv" nocheck="1" channels="buketmatik.channels.xml">
       <description>%s</description>
       <url>%s</url>
     </source>
   </sourcecat>
 </sources>
 `, EPGSourceName, xmlEscape(epgURL))
-	return WriteFileAtomic(filepath.Join(dir, "dreaminator.sources.xml"), []byte(sources))
+	// The guide source of the project's former name would import the same
+	// programmes a second time.
+	for _, old := range []string{"dreaminator.sources.xml", "dreaminator.channels.xml"} {
+		os.Remove(filepath.Join(dir, old))
+	}
+	return WriteFileAtomic(filepath.Join(dir, "buketmatik.sources.xml"), []byte(sources))
 }
 
 // enableScript ticks our source in EPGImport's settings file. Depending on

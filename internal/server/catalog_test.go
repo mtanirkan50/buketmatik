@@ -1,7 +1,7 @@
 package server
 
 import (
-	"dreaminator/internal/app"
+	"buketmatik/internal/app"
 	"io"
 	"log"
 	"net/http/httptest"

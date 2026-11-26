@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
 )
 
 // MaxUpload caps an uploaded playlist; live-TV playlists are far smaller.

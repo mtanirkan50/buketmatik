@@ -152,7 +152,7 @@ function renderTV() {
     stopPlayer();
     playing = key;
     if (S.standby) tv.innerHTML = `<div class="msg">Режим ожидания<small>экран выключен</small></div>`;
-    else if (!cur) tv.innerHTML = `<div class="msg">Нет канала<small>нажмите «На ТВ» в Dreaminator или выберите канал справа</small></div>`;
+    else if (!cur) tv.innerHTML = `<div class="msg">Нет канала<small>нажмите «На ТВ» в BuketMatik или выберите канал справа</small></div>`;
     else if (!cur.url) tv.innerHTML = `<div class="msg">${esc(cur.name)}<small>спутниковый канал — в симуляторе не показывается</small></div>`;
     else {
       tv.innerHTML = `<video muted autoplay playsinline controls></video><div class="infobar" id="infobar"></div>`;

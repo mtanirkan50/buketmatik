@@ -15,7 +15,7 @@ import (
 	"strings"
 	"unicode"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 var ErrReceiverConflict = i18n.Error("The bouquet changed on the receiver; open it again before saving")
@@ -259,7 +259,7 @@ func receiverData(b ReceiverBouquet, name string, order []string) ([]byte, error
 // privateAtomic uses a fresh temporary file instead of a predictable path; undo
 // snapshots contain provider URLs and must not inherit public file permissions.
 func privateAtomic(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".dreaminator-edit-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".buketmatik-edit-*")
 	if err != nil {
 		return err
 	}

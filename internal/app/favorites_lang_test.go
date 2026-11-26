@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // The default channel list carries the interface language from the first

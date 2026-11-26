@@ -13,8 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"dreaminator/internal/app"
-	"dreaminator/internal/enigma"
+	"buketmatik/internal/app"
+	"buketmatik/internal/enigma"
 )
 
 func TestReceiverAPIEditUndoAndReloadFailure(t *testing.T) {

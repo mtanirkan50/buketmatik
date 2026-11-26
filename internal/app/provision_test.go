@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 func provisionApp(t *testing.T) (*App, string) {
@@ -292,7 +292,7 @@ func TestWatchProvisionSendsBouquetsToTheTV(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "enigma2", "userbouquet.dreaminator_*"))
+	files, _ := filepath.Glob(filepath.Join(dir, "enigma2", "userbouquet.buketmatik_*"))
 	var spor bool
 	for _, f := range files {
 		b, _ := os.ReadFile(f)

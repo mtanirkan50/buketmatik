@@ -12,11 +12,11 @@ import (
 	"time"
 	"unicode"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 const (
-	Header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"dreaminator\">\n"
+	Header = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"buketmatik\">\n"
 	Footer = "</tv>\n"
 )
 

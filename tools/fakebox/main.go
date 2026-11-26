@@ -1,7 +1,7 @@
 //go:debug x509usefallbackroots=1
 
-// fakebox is a virtual Enigma2 receiver for testing Dreaminator without a
-// Dreambox. It imitates the parts Dreaminator touches:
+// fakebox is a virtual Enigma2 receiver for testing BuketMatik without a
+// Dreambox. It imitates the parts BuketMatik touches:
 //
 //   - OpenWebif API: statusinfo, servicelistreload, zap, powerstate
 //   - Enigma2 bouquet parsing (strict: format problems are reported)
@@ -36,7 +36,7 @@ import (
 
 	_ "golang.org/x/crypto/x509roots/fallback"
 
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 //go:embed tv.html
@@ -170,7 +170,7 @@ func (b *Box) parseBouquet(file string) (*Bouquet, []string) {
 	if err != nil {
 		return nil, []string{fmt.Sprintf("%s: файл не найден", file)}
 	}
-	bq := &Bouquet{File: file, Ours: strings.HasPrefix(file, "userbouquet.dreaminator_")}
+	bq := &Bouquet{File: file, Ours: strings.HasPrefix(file, "userbouquet.buketmatik_")}
 	var last *Service
 	for i, line := range lines {
 		n := i + 1
@@ -243,7 +243,7 @@ func (b *Box) Reload() error {
 			problems = append(problems, fmt.Sprintf("bouquets.tv:%d: непонятная строка %q", i+1, t))
 		}
 	}
-	orphans, _ := filepath.Glob(filepath.Join(b.e2dir, "userbouquet.dreaminator_*.tv"))
+	orphans, _ := filepath.Glob(filepath.Join(b.e2dir, "userbouquet.buketmatik_*.tv"))
 	for _, o := range orphans {
 		if !seen[filepath.Base(o)] {
 			problems = append(problems, filepath.Base(o)+": файл лежит, но не подключён в bouquets.tv")
@@ -293,7 +293,7 @@ func parseXMLTVTime(s string) (time.Time, error) {
 	return time.Parse("20060102150405", s)
 }
 
-// RunEPGImport imitates the EPG-Importer plugin for the "Dreaminator" source.
+// RunEPGImport imitates the EPG-Importer plugin for the "BuketMatik" source.
 func (b *Box) RunEPGImport(ctx context.Context) {
 	b.mu.Lock()
 	if b.epgInfo.Running {
@@ -335,7 +335,7 @@ func (b *Box) epgImport(ctx context.Context) (EPGInfo, map[string][]Event) {
 		}
 		for _, c := range src.Cats {
 			for _, s := range c.Sources {
-				if s.Desc == "Dreaminator" && len(s.URLs) > 0 {
+				if s.Desc == "BuketMatik" && len(s.URLs) > 0 {
 					info.SourceFound = true
 					info.URL = strings.TrimSpace(s.URLs[0])
 					channelsFile = s.Channels
@@ -344,13 +344,13 @@ func (b *Box) epgImport(ctx context.Context) (EPGInfo, map[string][]Event) {
 		}
 	}
 	if !info.SourceFound {
-		info.Error = "источник Dreaminator не найден в /etc/epgimport"
+		info.Error = "источник BuketMatik не найден в /etc/epgimport"
 		return info, nil
 	}
 	conf, _ := os.ReadFile(filepath.Join(b.epgdir, "epgimport.conf"))
-	info.SourceEnabled = strings.Contains(string(conf), "Dreaminator")
+	info.SourceEnabled = strings.Contains(string(conf), "BuketMatik")
 	if !info.SourceEnabled {
-		info.Error = "источник Dreaminator не отмечен галочкой (epgimport.conf)"
+		info.Error = "источник BuketMatik не отмечен галочкой (epgimport.conf)"
 		return info, nil
 	}
 	if !filepath.IsAbs(channelsFile) {
@@ -695,7 +695,7 @@ func main() {
 	mux.HandleFunc("GET /api/zap", b.apiZap)
 	mux.HandleFunc("GET /api/powerstate", b.powerstate)
 
-	// A demo Stalker portal with real streams: add it in Dreaminator as
+	// A demo Stalker portal with real streams: add it in BuketMatik as
 	// http://127.0.0.1/stalker_portal/c/ with any MAC starting 00:1A:79.
 	mux.Handle("/stalker_portal/", &stalkertest.Portal{
 		Path:          "/stalker_portal/server/load.php",

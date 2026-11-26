@@ -5,7 +5,7 @@ import (
 	"image/png"
 	"testing"
 
-	"dreaminator/internal/pngutil"
+	"buketmatik/internal/pngutil"
 )
 
 func TestQRPNG(t *testing.T) {

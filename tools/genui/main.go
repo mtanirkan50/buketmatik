@@ -1,6 +1,6 @@
 // genui draws the plugin's interface artwork: focus rings, rounded plates,
 // poster masks, fades and icons. The list and every size come from
-// plugin/Dreaminator/ui_theme.py, so the PNGs always match the skin.
+// plugin/BuketMatik/ui_theme.py, so the PNGs always match the skin.
 //
 //	go run ./tools/genui
 //
@@ -22,8 +22,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"dreaminator/internal/brand"
-	"dreaminator/internal/pngutil"
+	"buketmatik/internal/brand"
+	"buketmatik/internal/pngutil"
 
 	"golang.org/x/image/vector"
 )
@@ -49,7 +49,7 @@ func main() {
 		rewriteRGBA(os.Args[2:])
 		return
 	}
-	plugin := "plugin/Dreaminator"
+	plugin := "plugin/BuketMatik"
 	out, err := exec.Command("python3", filepath.Join(plugin, "ui_theme.py")).Output()
 	if err != nil {
 		log.Fatalf("ui_theme.py: %v", err)
@@ -416,7 +416,7 @@ func write(path string, img image.Image) error {
 }
 
 // rewriteRGBA re-encodes existing PNGs as RGBA without changing a pixel:
-// go run ./tools/genui -rgba plugin/Dreaminator/ui/*/name.png
+// go run ./tools/genui -rgba plugin/BuketMatik/ui/*/name.png
 func rewriteRGBA(paths []string) {
 	for _, p := range paths {
 		f, err := os.Open(p)

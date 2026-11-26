@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // ---- where the tablet finds us ----

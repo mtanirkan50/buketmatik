@@ -2,12 +2,12 @@
 """Exercise the Enigma2 plugin without a receiver.
 
 Fake Enigma2 modules stand in for the GUI; the plugin talks to a real
-Dreaminator (the virtual Dreambox from `make sim`). The script presses the
+BuketMatik (the virtual Dreambox from `make sim`). The script presses the
 buttons, checks what the screen says and writes an HTML preview of the
 screen laid out from the plugin's own skin.
 
     python3 tools/plugin-harness/run.py [preview.html]
-    DREAMINATOR=http://127.0.0.1:8088 python2 tools/plugin-harness/run.py
+    BUKETMATIK=http://127.0.0.1:8088 python2 tools/plugin-harness/run.py
 
 Runs on Python 2.7 and 3, like the plugin.
 """
@@ -22,7 +22,7 @@ import types
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BASE = os.environ.get("DREAMINATOR", "http://127.0.0.1:8088")
+BASE = os.environ.get("BUKETMATIK", "http://127.0.0.1:8088")
 WIDTH = int(os.environ.get("DESKTOP_WIDTH", "1920"))
 
 
@@ -452,7 +452,7 @@ def preview(screen_obj, path, qr_file):
         elif name:
             body = html_escape(screen_obj[name].getText())
         parts.append('<div class="w" style="%s">%s</div>' % (style, body))
-    page = u"""<!doctype html><meta charset="utf-8"><title>Dreaminator plugin preview</title>
+    page = u"""<!doctype html><meta charset="utf-8"><title>BuketMatik plugin preview</title>
 <style>
 body{margin:0;background:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
 .tv{position:relative;width:%dpx;height:%dpx;background:linear-gradient(135deg,#1c2b3a,#0b0f14);overflow:hidden}
@@ -472,7 +472,7 @@ body{margin:0;background:#000;font-family:"Segoe UI",Roboto,Arial,sans-serif}
 
 def main():
     install_fakes()
-    sys.path.insert(0, os.path.join(ROOT, "plugin", "Dreaminator"))
+    sys.path.insert(0, os.path.join(ROOT, "plugin", "BuketMatik"))
     import plugin  # noqa: E402
 
     plugin.BASE = BASE
@@ -483,7 +483,7 @@ def main():
     assert [d.where for d in descriptors] == ["pluginmenu", "extensionsmenu", "sessionstart"]
     assert descriptors[-1].fnc is plugin.archive_session
 
-    screen = plugin.DreaminatorScreen(session=None)
+    screen = plugin.BuketMatikScreen(session=None)
     screen.show()  # Enigma2 Session.execBegin calls Screen.show without arguments.
     layout(screen)
     status = screen["status"].getText()

@@ -14,7 +14,7 @@ except ImportError:
     from urllib.parse import urlencode
 import run as harness
 harness.install_fakes()
-sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "Dreaminator"))
+sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "BuketMatik"))
 import plugin
 import ui_api
 

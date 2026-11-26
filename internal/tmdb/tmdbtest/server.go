@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/tmdb"
+	"buketmatik/internal/tmdb"
 )
 
 type Record struct {

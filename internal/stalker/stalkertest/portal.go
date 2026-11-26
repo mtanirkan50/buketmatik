@@ -1,5 +1,5 @@
 // Package stalkertest is a fake Stalker/Ministra portal: enough of the
-// protocol, and of real portals' quirks, to test Dreaminator's client and to
+// protocol, and of real portals' quirks, to test BuketMatik's client and to
 // drive the virtual Dreambox without a provider account.
 package stalkertest
 

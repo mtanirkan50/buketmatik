@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // Cache is a small LRU with per-entry expiry and an optional byte budget. The

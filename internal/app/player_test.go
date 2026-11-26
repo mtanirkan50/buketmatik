@@ -41,7 +41,7 @@ func TestBouquetsFallBackWithoutServiceApp(t *testing.T) {
 	defer a.Wait()
 
 	services := func() string {
-		files, _ := filepath.Glob(filepath.Join(dir, "enigma2", "userbouquet.dreaminator_*"))
+		files, _ := filepath.Glob(filepath.Join(dir, "enigma2", "userbouquet.buketmatik_*"))
 		var all []string
 		for _, f := range files {
 			b, _ := os.ReadFile(f)

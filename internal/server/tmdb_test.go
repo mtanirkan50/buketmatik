@@ -15,9 +15,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"dreaminator/internal/app"
-	"dreaminator/internal/stalker/stalkertest"
-	"dreaminator/internal/tmdb/tmdbtest"
+	"buketmatik/internal/app"
+	"buketmatik/internal/stalker/stalkertest"
+	"buketmatik/internal/tmdb/tmdbtest"
 )
 
 const tmdbKey = "SECRETkey0123456789SECRETkey0123"

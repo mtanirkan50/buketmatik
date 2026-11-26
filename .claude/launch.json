@@ -2,11 +2,11 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "dreaminator-dev",
+      "name": "buketmatik-dev",
       "runtimeExecutable": "go",
       "runtimeArgs": [
         "run",
-        "./cmd/dreaminator",
+        "./cmd/buketmatik",
         "-listen",
         ":8088",
         "-data",

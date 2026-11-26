@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/stalker"
 )
 
 // CatalogSearchResult says how far a search reached, so the TV can tell

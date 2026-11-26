@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 type Channel struct {
@@ -29,7 +29,7 @@ type Channel struct {
 	TvgShift float64 `json:"tvgShift,omitempty"`
 	URL      string  `json:"url"`
 	// Stalker channels: the portal command behind URL (which points at
-	// Dreaminator's own resolver) and whether it needs create_link.
+	// BuketMatik's own resolver) and whether it needs create_link.
 	Cmd       string `json:"cmd,omitempty"`
 	NeedsLink bool   `json:"needsLink,omitempty"`
 	// Catchup is the channel's archive (catchup.go); it plays only from

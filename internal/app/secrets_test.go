@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/stalker"
 )
 
 // The portal session token lets anyone act as this box on the portal; it

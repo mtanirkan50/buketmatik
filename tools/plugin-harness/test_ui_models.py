@@ -7,7 +7,7 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "plugin", "Dreaminator"))
+sys.path.insert(0, os.path.join(ROOT, "plugin", "BuketMatik"))
 import ui_models as m  # noqa: E402
 
 

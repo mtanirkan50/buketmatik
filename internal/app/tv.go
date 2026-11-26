@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/epg"
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/epg"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
 )
 
 func (a *App) webif(s Settings) enigma.WebIf {

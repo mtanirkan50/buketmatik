@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible problem with Dreaminator
+about: Report a reproducible problem with BuketMatik
 title: ''
 labels: ''
 assignees: ''
@@ -10,7 +10,7 @@ assignees: ''
 - Receiver model:
 - Image and build:
 - Python version:
-- Dreaminator version and IPK filename:
+- BuketMatik version and IPK filename:
 - Real receiver or simulator:
 - Browser, if relevant:
 

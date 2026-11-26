@@ -1,10 +1,10 @@
 package server
 
 import (
+	"buketmatik/internal/app"
+	"buketmatik/internal/stalker"
 	"bytes"
 	"context"
-	"dreaminator/internal/app"
-	"dreaminator/internal/stalker"
 	"errors"
 	"image"
 	_ "image/gif"

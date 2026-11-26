@@ -14,7 +14,7 @@ import (
 	"time"
 	_ "time/tzdata" // the receiver may lack zoneinfo for the portal's timezone
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 type Genre struct {

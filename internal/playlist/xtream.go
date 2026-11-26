@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
 )
 
 type Xtream struct {

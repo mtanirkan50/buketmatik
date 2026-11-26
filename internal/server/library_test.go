@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"dreaminator/internal/app"
+	"buketmatik/internal/app"
 )
 
 func TestLibraryRoutes(t *testing.T) {

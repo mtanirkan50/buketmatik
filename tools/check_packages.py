@@ -33,18 +33,18 @@ def files(data):
 
 
 def check(arch, machine):
-    path = ROOT / 'dist' / ('dreaminator_%s_%s.ipk' % (VERSION, arch))
+    path = ROOT / 'dist' / ('buketmatik_%s_%s.ipk' % (VERSION, arch))
     ar = members(path)
     assert ar['debian-binary'] == b'2.0\n'
     control = files(ar['control.tar.gz'])['control'].decode()
     assert '\nVersion: %s\n' % VERSION in control
     assert '\nArchitecture: %s\n' % arch in control
     data = files(ar['data.tar.gz'])
-    binary = data['usr/bin/dreaminator']
+    binary = data['usr/bin/buketmatik']
     assert binary[:6] == b'\x7fELF\x01\x01', 'expected little-endian ELF32'
     assert struct.unpack_from('<H', binary, 18)[0] == machine, 'wrong CPU'
     for name in ['LICENSE', 'THIRD_PARTY_NOTICES.md']:
-        assert data['usr/share/doc/dreaminator/' + name] == (ROOT / name).read_bytes()
+        assert data['usr/share/doc/buketmatik/' + name] == (ROOT / name).read_bytes()
     # Compare every shipped plugin file, including branding, fonts and EPG entry.
     for source in sorted((ROOT / 'plugin').rglob('*')):
         if not source.is_file() or '__pycache__' in source.parts or source.suffix in ('.pyc', '.pyo') or source.name.startswith('.'):

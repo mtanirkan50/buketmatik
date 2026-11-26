@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/playlist"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/playlist"
 )
 
 func TestChannelForServiceExternalURLKeepsEscapedDelimiters(t *testing.T) {

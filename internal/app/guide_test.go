@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/epg"
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/epg"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 func guideTestApp(t *testing.T, dir string, now *time.Time) *App {

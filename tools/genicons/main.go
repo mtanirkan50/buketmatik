@@ -10,7 +10,7 @@ import (
 	"os"
 	"strconv"
 
-	"dreaminator/internal/brand"
+	"buketmatik/internal/brand"
 )
 
 func main() {
@@ -25,7 +25,7 @@ func main() {
 	// Keep the square mark centred in Enigma2's wide transparent slot.
 	img := image.NewNRGBA(image.Rect(0, 0, 100, 40))
 	draw.Draw(img, image.Rect(30, 0, 70, 40), brand.Render(40), image.Point{}, draw.Src)
-	if err := write("plugin/Dreaminator/plugin.png", img); err != nil {
+	if err := write("plugin/BuketMatik/plugin.png", img); err != nil {
 		log.Fatal(err)
 	}
 }

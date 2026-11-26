@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 func TestPickAddresses(t *testing.T) {

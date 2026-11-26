@@ -9,13 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/epg"
-	"dreaminator/internal/fetch"
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/epg"
+	"buketmatik/internal/fetch"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
-// Stalker links are temporary, so bouquets point at Dreaminator itself
+// Stalker links are temporary, so bouquets point at BuketMatik itself
 // (/stalker/<source>/<channel>); the resolver asks the portal for a fresh
 // link at play time and redirects the player there. The MAG User-Agent rides
 // along for players that honour the #User-Agent= suffix.

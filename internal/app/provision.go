@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
-// config.xml lets an image or an installer set Dreaminator up without the
+// config.xml lets an image or an installer set BuketMatik up without the
 // tablet, in the spirit of e2m3u2bouquet's config.xml:
 //
 //	<config>
@@ -39,7 +39,7 @@ import (
 // The file is applied when its content changes (and on the first start), so
 // what is changed on the tablet afterwards stays until config.xml changes.
 // Suppliers are matched by <name>; one removed from the file, or set to
-// <enabled>0</enabled>, is removed from Dreaminator with its bouquets.
+// <enabled>0</enabled>, is removed from BuketMatik with its bouquets.
 
 // ProvisionConfig is the parsed config.xml. Optional numbers stay strings so
 // that a missing element leaves the current setting alone.

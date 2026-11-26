@@ -12,8 +12,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"dreaminator/internal/app"
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/app"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 func TestStalkerResolverRedirects(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 type CatalogCategory struct {

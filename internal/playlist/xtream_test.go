@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/fetch"
+	"buketmatik/internal/fetch"
 )
 
 func TestXtreamAccount(t *testing.T) {

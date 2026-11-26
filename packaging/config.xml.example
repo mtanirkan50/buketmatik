@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Dreaminator config.xml
-  Copy to /etc/dreaminator/config.xml (FTP/SCP or inside your image).
-  Dreaminator reads it at start and within 30 seconds after every change:
+  BuketMatik config.xml
+  Copy to /etc/buketmatik/config.xml (FTP/SCP or inside your image).
+  BuketMatik reads it at start and within 30 seconds after every change:
   it adds the suppliers, refreshes them, builds the bouquets and sends them
   to the TV by itself. Changes made later on the tablet stay until this file
   changes again.
 
-  Bu dosyayi /etc/dreaminator/config.xml olarak kopyalayin. Dreaminator
+  Bu dosyayi /etc/buketmatik/config.xml olarak kopyalayin. BuketMatik
   acilista ve dosya her degistiginde (30 sn icinde) okur: saglayicilari
   ekler, kanallari ceker, buketleri olusturur ve TV'ye kendisi gonderir.
 
-  Diese Datei als /etc/dreaminator/config.xml ablegen. Dreaminator liest sie
+  Diese Datei als /etc/buketmatik/config.xml ablegen. BuketMatik liest sie
   beim Start und innerhalb von 30 s nach jeder Aenderung, legt die Anbieter
   an, erstellt die Bouquets und sendet sie selbst an den Fernseher.
 -->

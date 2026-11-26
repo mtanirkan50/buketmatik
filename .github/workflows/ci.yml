@@ -55,7 +55,7 @@ jobs:
       - name: Check generated artwork
         run: |
           make icons ui-assets
-          git diff --exit-code -- web/static/icon.svg web/static/icon-192.png web/static/icon-512.png plugin/Dreaminator/plugin.png plugin/Dreaminator/ui
+          git diff --exit-code -- web/static/icon.svg web/static/icon-192.png web/static/icon-512.png plugin/BuketMatik/plugin.png plugin/BuketMatik/ui
 
   simulator:
     name: MIPS simulator and Python 2.7/3 integration
@@ -76,12 +76,12 @@ jobs:
             if curl --fail --silent http://127.0.0.1:8088/api/state > /dev/null; then exit 0; fi
             sleep 2
           done
-          docker logs dreaminator-sim
+          docker logs buketmatik-sim
           exit 1
       - run: make plugin-test
       - name: Simulator logs
         if: failure()
-        run: docker logs dreaminator-sim
+        run: docker logs buketmatik-sim
       - name: Stop simulator
         if: always()
         run: make sim-stop
@@ -105,12 +105,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user
-          qemu-mipsel -cpu 4Kc dist/dreaminator -version
-          qemu-arm -cpu cortex-a15 dist/vuuno4kse/dreaminator -version
+          qemu-mipsel -cpu 4Kc dist/buketmatik -version
+          qemu-arm -cpu cortex-a15 dist/vuuno4kse/buketmatik -version
       - name: Stage release assets
         run: |
           mkdir -p dist/release
-          cp dist/*.ipk docs/Dreaminator-install-Windows.pdf dist/release/
+          cp dist/*.ipk docs/BuketMatik-install-Windows.pdf dist/release/
           cd dist/release
           sha256sum ./*.ipk ./*.pdf > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"dreaminator/internal/app"
+	"buketmatik/internal/app"
 )
 
 // libraryRoutes serve the TV catalog's "Favorites" and "Recent" (see

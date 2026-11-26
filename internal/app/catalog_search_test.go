@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 func searchPortal(t *testing.T, p *stalkertest.Portal) (*App, func()) {

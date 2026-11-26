@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 type Result struct {

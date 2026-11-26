@@ -2,12 +2,12 @@
 
 [Back to the README](../README.md)
 
-Dreaminator can be set up from a file, like e2m3u2bouquet's `config.xml`. This is meant for receiver images and installers: put the file on the box and the IPTV bouquets appear without opening the web interface.
+BuketMatik can be set up from a file, like e2m3u2bouquet's `config.xml`. This is meant for receiver images and installers: put the file on the box and the IPTV bouquets appear without opening the web interface.
 
-- Location: `/etc/dreaminator/config.xml` (another path: `dreaminator -config <file>`).
-- Template: the package installs `/etc/dreaminator/config.xml.example` ([source](../packaging/config.xml.example)).
+- Location: `/etc/buketmatik/config.xml` (another path: `buketmatik -config <file>`).
+- Template: the package installs `/etc/buketmatik/config.xml.example` ([source](../packaging/config.xml.example)).
 - Read at start and within 30 seconds after every change. The file is applied only when its content changes, so changes made later on the tablet stay until the file changes again.
-- A mistake (broken XML, unknown type, invalid MAC, …) changes nothing; the error is shown on the TV under Plugins → Dreaminator and in the web interface.
+- A mistake (broken XML, unknown type, invalid MAC, …) changes nothing; the error is shown on the TV under Plugins → BuketMatik and in the web interface.
 
 ## Global settings
 
@@ -23,7 +23,7 @@ A missing element leaves the current setting unchanged.
 
 ## `<supplier>`
 
-One element per portal, account or playlist. Suppliers are matched by `<name>`; a supplier removed from the file, or set to `<enabled>0</enabled>`, is removed from Dreaminator together with its bouquets.
+One element per portal, account or playlist. Suppliers are matched by `<name>`; a supplier removed from the file, or set to `<enabled>0</enabled>`, is removed from BuketMatik together with its bouquets.
 
 | Element | For | Meaning |
 | --- | --- | --- |

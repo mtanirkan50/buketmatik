@@ -18,7 +18,7 @@ import (
 )
 
 // extensionsDest is where Enigma2 looks for extension plugins; every folder
-// of the plugin directory (Dreaminator, DreaminatorEPG) becomes one there.
+// of the plugin directory (BuketMatik, BuketMatikEPG) becomes one there.
 const extensionsDest = "./usr/lib/enigma2/python/Plugins/Extensions/"
 
 type entry struct {
@@ -31,19 +31,19 @@ const postinst = `#!/bin/sh
 [ -n "$D" ] && exit 0
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
-update-rc.d dreaminator defaults 95 >/dev/null 2>&1 || true
-/etc/init.d/dreaminator restart
+update-rc.d buketmatik defaults 95 >/dev/null 2>&1 || true
+/etc/init.d/buketmatik restart
 IP=$(ip -4 addr show eth0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n1)
 echo ""
-echo "Dreaminator kuruldu. Tarayicida acin: http://${IP:-<kutu-ip>}:8088"
-echo "Kullanici adi: admin  Sifre: /etc/dreaminator/web-password dosyasinda"
-echo "Arayuz yeniden basladiktan sonra adres ve sifre Eklentiler -> Dreaminator ekraninda gorunur."
+echo "BuketMatik kuruldu. Tarayicida acin: http://${IP:-<kutu-ip>}:8088"
+echo "Kullanici adi: admin  Sifre: /etc/buketmatik/web-password dosyasinda"
+echo "Arayuz yeniden basladiktan sonra adres ve sifre Eklentiler -> BuketMatik ekraninda gorunur."
 exit 0
 `
 
 const prerm = `#!/bin/sh
 [ -n "$D" ] && exit 0
-/etc/init.d/dreaminator stop
+/etc/init.d/buketmatik stop
 exit 0
 `
 
@@ -51,18 +51,18 @@ const postrm = `#!/bin/sh
 [ -n "$D" ] && exit 0
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
-update-rc.d -f dreaminator remove >/dev/null 2>&1 || true
+update-rc.d -f buketmatik remove >/dev/null 2>&1 || true
 exit 0
 `
 
 func main() {
 	version := flag.String("version", "0.8.0-r1", "package version")
-	binary := flag.String("binary", "dist/dreaminator", "static receiver executable")
+	binary := flag.String("binary", "dist/buketmatik", "static receiver executable")
 	arch := flag.String("arch", "all", "package architecture: all (legacy DM520 MIPS), vuuno4kse or vuzero4k (ARMv7)")
-	initScript := flag.String("init", "packaging/dreaminator.init", "init script")
+	initScript := flag.String("init", "packaging/buketmatik.init", "init script")
 	pluginDir := flag.String("plugins", "plugin", "directory of the Enigma2 plugin folders")
-	configExample := flag.String("config-example", "packaging/config.xml.example", "config.xml template shipped as /etc/dreaminator/config.xml.example")
-	out := flag.String("out", "dist/dreaminator.ipk", "output file")
+	configExample := flag.String("config-example", "packaging/config.xml.example", "config.xml template shipped as /etc/buketmatik/config.xml.example")
+	out := flag.String("out", "dist/buketmatik.ipk", "output file")
 	flag.Parse()
 
 	bin, err := os.ReadFile(*binary)
@@ -95,30 +95,30 @@ func main() {
 		{name: "./", mode: 0o755},
 		{name: "./usr/", mode: 0o755},
 		{name: "./usr/bin/", mode: 0o755},
-		{name: "./usr/bin/dreaminator", mode: 0o755, data: bin},
+		{name: "./usr/bin/buketmatik", mode: 0o755, data: bin},
 		{name: "./etc/", mode: 0o755},
 		{name: "./etc/init.d/", mode: 0o755},
-		{name: "./etc/init.d/dreaminator", mode: 0o755, data: initData},
+		{name: "./etc/init.d/buketmatik", mode: 0o755, data: initData},
 	}
 	// Binary distributions retain the project's and dependencies' notices.
 	data = append(data, entry{name: "./usr/share/", mode: 0o755},
 		entry{name: "./usr/share/doc/", mode: 0o755},
-		entry{name: "./usr/share/doc/dreaminator/", mode: 0o755})
+		entry{name: "./usr/share/doc/buketmatik/", mode: 0o755})
 	for _, name := range []string{"LICENSE", "THIRD_PARTY_NOTICES.md"} {
 		notice, err := os.ReadFile(name)
 		if err != nil {
 			log.Fatal(err)
 		}
-		data = append(data, entry{name: "./usr/share/doc/dreaminator/" + name, mode: 0o644, data: notice})
+		data = append(data, entry{name: "./usr/share/doc/buketmatik/" + name, mode: 0o644, data: notice})
 	}
-	// The config.xml template sits where the real file goes; Dreaminator only
-	// reads /etc/dreaminator/config.xml, so the example changes nothing.
+	// The config.xml template sits where the real file goes; BuketMatik only
+	// reads /etc/buketmatik/config.xml, so the example changes nothing.
 	example, err := os.ReadFile(*configExample)
 	if err != nil {
 		log.Fatal(err)
 	}
-	data = append(data, entry{name: "./etc/dreaminator/", mode: 0o755},
-		entry{name: "./etc/dreaminator/config.xml.example", mode: 0o644, data: example})
+	data = append(data, entry{name: "./etc/buketmatik/", mode: 0o755},
+		entry{name: "./etc/buketmatik/config.xml.example", mode: 0o644, data: example})
 	for _, dir := range []string{"./usr/lib/", "./usr/lib/enigma2/", "./usr/lib/enigma2/python/",
 		"./usr/lib/enigma2/python/Plugins/", extensionsDest} {
 		data = append(data, entry{name: dir, mode: 0o755})
@@ -159,17 +159,17 @@ func main() {
 // receiver's own feed: ServiceApp (players 5001/5002 for config.xml's
 // <streamtype>) and EPGImport (the programme guide). They are built for each
 // image, so they cannot be bundled; as recommendations a feed without them
-// only prints a notice and the package still installs (Dreaminator then
+// only prints a notice and the package still installs (BuketMatik then
 // falls back to the 4097 player). Both openATV and VTi use these names.
 var recommends = map[string]string{
 	"vuzero4k": "enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport",
 }
 
 func controlFile(version, arch string) string {
-	c := fmt.Sprintf(`Package: dreaminator
+	c := fmt.Sprintf(`Package: buketmatik
 Version: %s
 Architecture: %s
-Maintainer: Dreaminator
+Maintainer: BuketMatik
 Section: extra
 Priority: optional
 `, version, arch)

@@ -19,9 +19,9 @@ make dev          # local service on :8088; receiver files under ./dev
 make test         # go vet, Go tests and Node receiver-editor tests
 make web-test     # isolated responsive browser regression (Chrome + npx)
 make box          # Linux MIPS little-endian, soft-float executable
-make ipk          # dist/dreaminator_<version>_all.ipk
-make box-vuuno4kse # static Linux ARMv7 binary in dist/vuuno4kse/dreaminator
-make ipk-vuuno4kse # dist/dreaminator_<version>_vuuno4kse.ipk
+make ipk          # dist/buketmatik_<version>_all.ipk
+make box-vuuno4kse # static Linux ARMv7 binary in dist/vuuno4kse/buketmatik
+make ipk-vuuno4kse # dist/buketmatik_<version>_vuuno4kse.ipk
 make deploy HOST=192.168.1.45  # build and install over SSH
 make logs         # receiver log, using HOST
 make icons        # regenerate application icons
@@ -31,7 +31,7 @@ make docs         # printable Windows guide
 
 `make dev` uses local directories and disables OpenWebif. The web interface is plain HTML, CSS and JavaScript embedded with Go's `embed`; it has no frontend build step. Local tests can load playlists and EPG using `file:///absolute/path` URLs. The package version defaults to the Makefile's `VERSION`; override it explicitly when preparing a different build.
 
-`make web-test` builds the current service and launches an isolated headless Chrome session through `npx agent-browser@0.41.2` (downloaded on first use). It creates temporary invented sources, channels and lists, disables receiver access and nightly refresh, and removes the temporary state afterward. It checks Channels, My lists, Sources and Settings at 360, 390, 768, 1024 and 1440 CSS pixels, including long Latin/Cyrillic names, empty/missing channels, phone density, menu placement/dismissal/focus, touch target sizes, favorites, search, pointer/keyboard sorting and the floating send panel. Set `DREAMINATOR_WEB_SCREENSHOTS=/absolute/output/path` to retain rendered phone, tablet, desktop and open-menu screenshots. Normal `make test` skips the browser check; CI's fast Node tests need no browser or npm download.
+`make web-test` builds the current service and launches an isolated headless Chrome session through `npx agent-browser@0.41.2` (downloaded on first use). It creates temporary invented sources, channels and lists, disables receiver access and nightly refresh, and removes the temporary state afterward. It checks Channels, My lists, Sources and Settings at 360, 390, 768, 1024 and 1440 CSS pixels, including long Latin/Cyrillic names, empty/missing channels, phone density, menu placement/dismissal/focus, touch target sizes, favorites, search, pointer/keyboard sorting and the floating send panel. Set `BUKETMATIK_WEB_SCREENSHOTS=/absolute/output/path` to retain rendered phone, tablet, desktop and open-menu screenshots. Normal `make test` skips the browser check; CI's fast Node tests need no browser or npm download.
 
 The Vu+ target uses `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0`. Its static executable has no dependency on the image's libc or an ARM cross-compiler. The IPK declares `Architecture: vuuno4kse`, the receiver's machine architecture, so normal `opkg` architecture checks distinguish it from a DM520 package. The packager checks ELF class, byte order, CPU and static linking before creating either package. `Architecture: all` remains the legacy DM520 label for compatibility; it is not a universal executable.
 
@@ -63,7 +63,7 @@ The plugin harness replaces Enigma2 modules with stubs, exercises remote actions
 Tablet / computer browser              TV / remote
           | HTTP :8088                      | Enigma2 plugin
           v                                 v
-Dreambox: /usr/bin/dreaminator (Go service + embedded web interface)
+Dreambox: /usr/bin/buketmatik (Go service + embedded web interface)
   |-- M3U / Xtream / Stalker -> source caches and selected lists
   |-- native catalog API -> Python plugin -> Enigma2 MoviePlayer
   |-- bouquets -> /etc/enigma2 -> OpenWebif reload / zap
@@ -72,7 +72,7 @@ Dreambox: /usr/bin/dreaminator (Go service + embedded web interface)
   `-- optional TMDB -> metadata and pre-shaded backdrops
 ```
 
-Managed IPTV service references use stable SID/TSID values derived from the source and channel, with ONID `1DE`, so EPGImport can map programmes to them. Synchronization writes `userbouquet.dreaminator_*` files and retains unrelated bouquet index entries. The separate receiver editor changes an external bouquet only when explicitly saved.
+Managed IPTV service references use stable SID/TSID values derived from the source and channel, with ONID `1DE`, so EPGImport can map programmes to them. Synchronization writes `userbouquet.buketmatik_*` files and retains unrelated bouquet index entries. The separate receiver editor changes an external bouquet only when explicitly saved.
 
 Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`. The service obtains a fresh `create_link` URL and redirects the player; the media stream goes directly to the player. Portal sessions are retained and renewed once on authorization failure; a watchdog reports activity while viewing. HTTPS uses embedded Go root certificates to support images with outdated system roots.
 
@@ -80,7 +80,7 @@ Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`
 
 | Path | Responsibility |
 | --- | --- |
-| `cmd/dreaminator` | Service entry point and flags |
+| `cmd/buketmatik` | Service entry point and flags |
 | `internal/app` | State, sources, lists, catalog, library, EPG and overnight updates |
 | `internal/playlist` | M3U parsing, archive URLs and Xtream live TV |
 | `internal/stalker` | Portal client; `stalkertest` provides fixtures and the demo portal |
@@ -91,33 +91,33 @@ Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`
 | `internal/enigma` | Bouquets, OpenWebif and EPGImport files |
 | `internal/server` | HTTP/JSON API and QR code |
 | `web/static` | Tablet interface and application icons |
-| `plugin/Dreaminator` | Native Enigma2 plugin, `ui_epgkey` / `ui_bouquet` bouquet integration and TV artwork |
-| `plugin/DreaminatorEPG` | Separate EPG event-information/hotkey plugin entry |
+| `plugin/BuketMatik` | Native Enigma2 plugin, `ui_epgkey` / `ui_bouquet` bouquet integration and TV artwork |
+| `plugin/BuketMatikEPG` | Separate EPG event-information/hotkey plugin entry |
 | `tools/genicons`, `tools/genui` | Application and TV artwork generators |
 | `packaging`, `tools/mkipk` | Init script and `.ipk` builder |
 | `sim`, `tools/fakebox`, `tools/plugin-harness` | Virtual receiver and Python test harness |
 | `docs` | User guides and engineering plans/specifications |
 
-The TV plugin separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (daily guide), `ui_search`, `ui_widgets`, `ui_images`, `ui_models` (focus/paging without Enigma2) and `ui_theme`. Geist fonts are bundled under the [SIL Open Font License](../plugin/Dreaminator/fonts/OFL.txt). HD/FHD assets live in `ui/hd` and `ui/fhd`.
+The TV plugin separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (daily guide), `ui_search`, `ui_widgets`, `ui_images`, `ui_models` (focus/paging without Enigma2) and `ui_theme`. Geist fonts are bundled under the [SIL Open Font License](../plugin/BuketMatik/fonts/OFL.txt). HD/FHD assets live in `ui/hd` and `ui/fhd`.
 
 ## Receiver files
 
 | Path | Contents |
 | --- | --- |
-| `/usr/bin/dreaminator` | Service executable |
-| `/etc/init.d/dreaminator` | Boot/service control |
-| `/etc/dreaminator/` | Settings, source caches, uploads, filtered EPG and guide indexes |
-| `/etc/dreaminator/library.json` | Movie/series favorites and recents |
-| `/etc/dreaminator/receiver-undo/` | Receiver bouquet recovery snapshots |
-| `/usr/lib/enigma2/python/Plugins/Extensions/Dreaminator/` | Enigma2 plugin |
+| `/usr/bin/buketmatik` | Service executable |
+| `/etc/init.d/buketmatik` | Boot/service control |
+| `/etc/buketmatik/` | Settings, source caches, uploads, filtered EPG and guide indexes |
+| `/etc/buketmatik/library.json` | Movie/series favorites and recents |
+| `/etc/buketmatik/receiver-undo/` | Receiver bouquet recovery snapshots |
+| `/usr/lib/enigma2/python/Plugins/Extensions/BuketMatik/` | Enigma2 plugin |
 | `/usr/share/enigma2/picon/` or detected picon directory | Managed channel logos |
-| `/tmp/dreaminator.log` | RAM-backed log, cleared on reboot |
+| `/tmp/buketmatik.log` | RAM-backed log, cleared on reboot |
 
 State is written atomically with file/directory synchronization and a previous-version `.bak`. Corrupt files are retained as `.broken-…` for recovery. Catalog artwork uses bounded memory and `/tmp` files instead of repeated flash writes.
 
 ## Contributing
 
-Include the receiver model, image/build, Python version and Dreaminator version in a bug report. Describe how to reproduce the problem and attach redacted logs. Distinguish simulator results from real receiver checks. For changes, run the relevant checks and `make test`; native plugin changes also need `make sim` and `make plugin-test`. Before pushing a PR branch, follow the repository owner's local Codex and Greptile review requirements.
+Include the receiver model, image/build, Python version and BuketMatik version in a bug report. Describe how to reproduce the problem and attach redacted logs. Distinguish simulator results from real receiver checks. For changes, run the relevant checks and `make test`; native plugin changes also need `make sim` and `make plugin-test`. Before pushing a PR branch, follow the repository owner's local Codex and Greptile review requirements.
 
 ## CI and releases
 

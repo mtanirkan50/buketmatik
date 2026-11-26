@@ -3,7 +3,7 @@ package app
 import (
 	"strings"
 
-	"dreaminator/internal/enigma"
+	"buketmatik/internal/enigma"
 )
 
 // epgImportMapping uses the same IPTV references as the receiver's bouquets.

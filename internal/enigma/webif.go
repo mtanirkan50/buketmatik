@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // WebIf is a tiny OpenWebif client. On the receiver itself it talks to

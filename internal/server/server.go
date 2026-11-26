@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"time"
 
-	"dreaminator/internal/app"
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/app"
+	"buketmatik/internal/i18n"
 )
 
 var started = time.Now()

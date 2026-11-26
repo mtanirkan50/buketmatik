@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // Without a TMDB language of its own, film and series texts come in the

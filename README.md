@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="web/static/icon-192.png" width="88" height="88" alt="Dreaminator">
+  <img src="web/static/icon-192.png" width="88" height="88" alt="BuketMatik">
 </h1>
 
 <p align="center">
@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/4gray/dreaminator/releases"><img src="https://img.shields.io/badge/releases-downloads-0284c7?style=flat-square" alt="GitHub Releases"></a>
-  <a href="https://github.com/4gray/dreaminator/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-workflows-38445b?style=flat-square" alt="CI workflows"></a>
+  <a href="https://github.com/mtanirkan50/buketmatik/releases"><img src="https://img.shields.io/badge/releases-downloads-0284c7?style=flat-square" alt="GitHub Releases"></a>
+  <a href="https://github.com/mtanirkan50/buketmatik/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-workflows-38445b?style=flat-square" alt="CI workflows"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-38445b?style=flat-square" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/platform-Enigma2-38445b?style=flat-square" alt="Platform: Enigma2">
   <img src="https://img.shields.io/badge/tested-Dreambox_%2B_Vu%2B-38445b?style=flat-square" alt="Tested on Dreambox and Vu+">
@@ -21,9 +21,9 @@
   <a href="docs/development.md">Development</a>
 </p>
 
-[![Dreaminator Live TV: channel list with favorites, current programmes and an EPG panel on the right](docs/screenshots/live-tv.png)](docs/screenshots.md#live-tv)
+[![BuketMatik Live TV: channel list with favorites, current programmes and an EPG panel on the right](docs/screenshots/live-tv.png)](docs/screenshots.md#live-tv)
 
-Dreaminator lets you organize IPTV channels on your tablet and watch them on your Enigma2 receiver. Add an **M3U playlist, Xtream Codes account or Stalker/Ministra portal**, choose your channels, and send them to the TV. They appear in the usual channel list alongside your satellite channels.
+BuketMatik lets you organize IPTV channels on your tablet and watch them on your Enigma2 receiver. Add an **M3U playlist, Xtream Codes account or Stalker/Ministra portal**, choose your channels, and send them to the TV. They appear in the usual channel list alongside your satellite channels.
 
 On the TV, use your remote to see what's on, check the programme guide, or open your favorites. If your Stalker portal includes films and series, you can browse those too, with posters, descriptions, seasons and episodes.
 
@@ -45,20 +45,20 @@ On the TV, use your remote to see what's on, check the programme guide, or open 
 
 **0.11.2** is the recommended version for the receivers below. It includes the TV catalog, catch-up and startup fixes missing from the older 0.6.0 release. You can also [build it from source](docs/development.md).
 
-1. **Choose the package for your receiver** from [GitHub Releases](https://github.com/4gray/dreaminator/releases/tag/v0.11.2):
+1. **Choose the package for your receiver** from [GitHub Releases](https://github.com/mtanirkan50/buketmatik/releases/tag/v0.11.2):
 
    | Receiver / tested image | Package |
    | --- | --- |
-   | **Dreambox DM520** / OpenHDF 6.4 build 137 | `dreaminator_0.11.2_all.ipk` · MIPS little-endian |
-   | **Vu+ Uno 4K SE** / openATV 7.5 | `dreaminator_0.11.2_vuuno4kse.ipk` · ARMv7 |
+   | **Dreambox DM520** / OpenHDF 6.4 build 137 | `buketmatik_0.11.2_all.ipk` · MIPS little-endian |
+   | **Vu+ Uno 4K SE** / openATV 7.5 | `buketmatik_0.11.2_vuuno4kse.ipk` · ARMv7 |
 
 2. **Install the matching IPK** from a FAT32 USB drive through **Menu → Setup → Software management → Install local extension**, then accept the GUI restart. [SSH installation and checksums →](docs/installation.md#install-the-package)
-3. **Open** `http://<receiver-address>:8088` on your tablet, or scan the QR code in **Menu → Plugins → Dreaminator → Settings**.
+3. **Open** `http://<receiver-address>:8088` on your tablet, or scan the QR code in **Menu → Plugins → BuketMatik → Settings**.
 4. **Add a source**, choose channels or groups, and select **Send to TV**. The TV catalog can browse your source independently of bouquet selection.
 
 The app currently uses Russian labels; the previews above use English.
 
-**[Full setup and troubleshooting](docs/installation.md)** · **[Windows walkthrough (PDF)](docs/Dreaminator-install-Windows.pdf)** · **[Vu+ installation](docs/installation.md#vu-uno-4k-se--openatv-75)**
+**[Full setup and troubleshooting](docs/installation.md)** · **[Windows walkthrough (PDF)](docs/BuketMatik-install-Windows.pdf)** · **[Vu+ installation](docs/installation.md#vu-uno-4k-se--openatv-75)**
 
 <details>
 <summary><strong>Receiver compatibility and requirements</strong></summary>
@@ -87,9 +87,9 @@ Tested image versions are compatibility baselines; you do not need to reflash a 
 | Xtream account | Yes | Planned | Planned |
 | Stalker / Ministra | Yes | Yes | Planned |
 
-M3U archive URL modes include `shift`, `append`, `default`, `flussonic` and `xc`. Provider retention and actual recording availability vary. Resume, watched flags, automatic next episode, downloads and cross-source search are planned. Dreaminator does not transcode media.
+M3U archive URL modes include `shift`, `append`, `default`, `flussonic` and `xc`. Provider retention and actual recording availability vary. Resume, watched flags, automatic next episode, downloads and cross-source search are planned. BuketMatik does not transcode media.
 
-To open catch-up from receiver bouquets, select a channel and choose **Menu → Dreaminator Archive** (shown as **Архив Dreaminator** in the current interface). The optional EPG-button shortcut is also included. [Catch-up setup →](docs/installation.md#catch-up-from-receiver-channel-lists)
+To open catch-up from receiver bouquets, select a channel and choose **Menu → BuketMatik Archive** (shown as **Архив BuketMatik** in the current interface). The optional EPG-button shortcut is also included. [Catch-up setup →](docs/installation.md#catch-up-from-receiver-channel-lists)
 
 </details>
 
@@ -98,7 +98,7 @@ To open catch-up from receiver bouquets, select a channel and choose **Menu → 
 
 The Go service serves the web interface and JSON API. The Python plugin renders native TV screens and hands streams to Enigma2's player. OpenWebif handles bouquet reloads and tuning; EPGImport loads filtered programmes. Stalker streams use fresh resolved links, and media goes directly to the player.
 
-Settings and caches live in `/etc/dreaminator/`. The receiver-bouquet editor saves only when explicitly requested. The web interface has no login: keep port 8088 on your trusted home network.
+Settings and caches live in `/etc/buketmatik/`. The receiver-bouquet editor saves only when explicitly requested. The web interface has no login: keep port 8088 on your trusted home network.
 
 [Architecture, file paths and simulator →](docs/development.md)
 
@@ -115,14 +115,14 @@ make sim          # virtual MIPS Dreambox in Docker
 make plugin-test  # Python 2.7/3 plugin and simulator integration
 ```
 
-Found a problem? Include the receiver model, image/build, Dreaminator version and steps to reproduce. Redact provider credentials, MAC addresses, stream URLs and API keys.
+Found a problem? Include the receiver model, image/build, BuketMatik version and steps to reproduce. Redact provider credentials, MAC addresses, stream URLs and API keys.
 
 [Contributing](CONTRIBUTING.md) · [Development](docs/development.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
 
 ---
 
-**Content disclaimer.** Dreaminator is a media player and playlist manager. The project does not provide, host or sell TV channels, films, streams, playlists, subscriptions or access credentials. You supply your own sources and must have the rights or permission to use them. You are responsible for complying with applicable laws and your provider's terms. Dreaminator is not affiliated with third-party content providers and does not endorse copyright infringement or unauthorized access.
+**Content disclaimer.** BuketMatik is a media player and playlist manager. The project does not provide, host or sell TV channels, films, streams, playlists, subscriptions or access credentials. You supply your own sources and must have the rights or permission to use them. You are responsible for complying with applicable laws and your provider's terms. BuketMatik is not affiliated with third-party content providers and does not endorse copyright infringement or unauthorized access.
 
-[MIT licensed](LICENSE). [Third-party notices](THIRD_PARTY_NOTICES.md) · [Geist font license](plugin/Dreaminator/fonts/OFL.txt)
+[MIT licensed](LICENSE). [Third-party notices](THIRD_PARTY_NOTICES.md) · [Geist font license](plugin/BuketMatik/fonts/OFL.txt)
 
 *This product uses the TMDB API but is not endorsed or certified by TMDB.*

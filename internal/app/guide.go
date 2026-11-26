@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/epg"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/epg"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
 // Programme guide of the TV catalog. The service answers it, not Enigma2's
@@ -273,7 +273,7 @@ func (a *App) readGuideMap() (map[string]string, error) {
 	if !os.IsNotExist(err) {
 		return nil, err
 	}
-	f, err := os.Open(filepath.Join(a.cfg.EPGImportDir, "dreaminator.channels.xml"))
+	f, err := os.Open(filepath.Join(a.cfg.EPGImportDir, "buketmatik.channels.xml"))
 	if err != nil {
 		return out, nil
 	}

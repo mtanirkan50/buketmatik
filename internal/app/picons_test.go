@@ -16,8 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/picon"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/picon"
 )
 
 func TestPicons(t *testing.T) {

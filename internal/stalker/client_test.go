@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/stalker/stalkertest"
+	"buketmatik/internal/stalker/stalkertest"
 )
 
 func newPortal() *stalkertest.Portal {

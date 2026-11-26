@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 type Options struct {

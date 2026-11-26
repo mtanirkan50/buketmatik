@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"dreaminator/internal/app"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/tmdb"
+	"buketmatik/internal/app"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/tmdb"
 )
 
 // TMDB settings and manual matching for the WebUI. Replies never contain the

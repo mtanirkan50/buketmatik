@@ -1,6 +1,6 @@
 import { receiverUI } from './receiver.js';
 
-// Dreaminator — tablet UI. Plain ES modules, no build step: the files are
+// BuketMatik — tablet UI. Plain ES modules, no build step: the files are
 // embedded into the receiver-side binary as they are.
 
 // ---------------------------------------------------------------- helpers
@@ -245,7 +245,7 @@ async function pollBox() {
       el.replaceChildren(h('i', { class: 'dot bad' }), h('span', { title: box.error }, t('No connection to the receiver')));
     }
   } catch {
-    el.replaceChildren(h('i', { class: 'dot bad' }), h('span', {}, t('No connection to Dreaminator')));
+    el.replaceChildren(h('i', { class: 'dot bad' }), h('span', {}, t('No connection to BuketMatik')));
   }
   setTimeout(pollBox, 20000);
 }
@@ -784,7 +784,7 @@ async function viewBouquets() {
       h('div', { class: 'actions' },
         h('button', { class: 'btn', onclick: () => native.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('tv'), t('Receiver bouquets')),
         h('button', { class: 'btn', onclick: create }, icon('plus'), t('New list')))),
-    h('h2', {}, 'Dreaminator'),
+    h('h2', {}, 'BuketMatik'),
     h('p', { class: 'hint' }, t('Lists built from your playlists. After making changes, tap “Send to TV”.'), ' ', t('Drag ⋮⋮ to change the order.')),
     S.bouquets.length ? list : emptyState(t('No lists yet'), t('Create your first list, for example “Favorites”.')),
     native);
@@ -891,7 +891,7 @@ function viewSources() {
       h('div', { class: 'status-line' }, epgLine(s)),
       accountLine(s.account),
       (s.channelCount > 0 || s.type === 'stalker') && h('p', { class: 'hint' }, s.type === 'stalker'
-        ? `${t('The portal is available in the Dreaminator plugin on the TV: Live TV, movies and series.')} ${sendHint}`
+        ? `${t('The portal is available in the BuketMatik plugin on the TV: Live TV, movies and series.')} ${sendHint}`
         : sendHint),
       isFile && h('div', { class: 'status-line' }, t('Does not update by itself: if your provider sends a new file, upload it here.')),
       h('div', { class: 'actions' },
@@ -1002,7 +1002,7 @@ function sourceForm(existing) {
 
   const advancedOpen = !!(val('username', 'stalker') || val('serial', 'stalker') || val('deviceId', 'stalker'));
   const stalkerFields = h('div', {},
-    h('p', { class: 'hint' }, t('Once added, the portal appears in the Dreaminator plugin on the TV. Bouquets are a separate Live TV selection: create channel lists and tap “Send to TV”. Movies and series are not added to bouquets.')),
+    h('p', { class: 'hint' }, t('Once added, the portal appears in the BuketMatik plugin on the TV. Bouquets are a separate Live TV selection: create channel lists and tap “Send to TV”. Movies and series are not added to bouquets.')),
     h('div', { class: 'field' }, h('label', {}, t('Portal address')), f.portal,
       h('p', { class: 'hint' }, t('Exactly as your provider gave it; it usually ends in /c/.'))),
     h('div', { class: 'field' }, h('label', {}, t('MAC address')), f.mac,
@@ -1152,7 +1152,7 @@ function epgCard() {
       h('summary', {}, t('One-time setup on the receiver')),
       h('ol', {},
         h('li', {}, t('Menu → Plugins → EPG-Importer → blue button “Sources”.')),
-        h('li', {}, t('Make sure “Dreaminator” is ticked, then save.')),
+        h('li', {}, t('Make sure “BuketMatik” is ticked, then save.')),
         h('li', {}, t('In the EPG-Importer settings, turn on the automatic daily import, for example at 05:00, after the overnight playlist update.')))));
 }
 
@@ -1245,10 +1245,10 @@ function viewSettings() {
       h('h2', {}, t('Logo settings')),
       h('label', { class: 'check', style: 'margin-bottom:14px' }, picons, h('span', {}, t('Show channel logos on the TV'))),
       h('div', { class: 'field' }, h('label', {}, t('Picon folder')), text('piconDir', { placeholder: (S.picons && S.picons.dir) || t('detected automatically') }),
-        h('p', { class: 'hint' }, t('Usually leave this empty: Dreaminator puts the logos where Enigma2 already looks for picons (for example next to the satellite picons on a USB stick).')))),
+        h('p', { class: 'hint' }, t('Usually leave this empty: BuketMatik puts the logos where Enigma2 already looks for picons (for example next to the satellite picons on a USB stick).')))),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Receiver connection')),
-      S.tabletUrl && h('p', { class: 'hint' }, tx('Address for tablets and computers: {url}. You can also find it with a QR code on the TV: Menu → Plugins → Dreaminator.',
+      S.tabletUrl && h('p', { class: 'hint' }, tx('Address for tablets and computers: {url}. You can also find it with a QR code on the TV: Menu → Plugins → BuketMatik.',
         { url: h('strong', {}, S.tabletUrl) })),
       h('div', { class: 'field' }, h('label', {}, t('OpenWebif address')), text('webifUrl', { type: 'url', placeholder: 'http://127.0.0.1' }),
         h('p', { class: 'hint' }, t('Usually no need to change: {url}', { url: 'http://127.0.0.1' }))),
@@ -1259,7 +1259,7 @@ function viewSettings() {
         h('span', {}, t('Do not verify HTTPS certificates'), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
           t('Turn on only if a playlist fails to download because of a certificate error.'))))),
     h('div', { class: 'actions' }, save),
-    h('p', { class: 'hint', style: 'margin-top:24px' }, `Dreaminator ${S.version}`));
+    h('p', { class: 'hint', style: 'margin-top:24px' }, `BuketMatik ${S.version}`));
 }
 
 // ---------------------------------------------------------------- TMDB
@@ -1371,7 +1371,7 @@ function fillTMDBCard(card, st, note) {
   // Native replaceChildren would print `false`; h() skips it.
   card.replaceChildren(...[
     h('h2', {}, t('TMDB descriptions and posters')),
-    h('p', { class: 'hint' }, t('Dreaminator can add descriptions, posters and ratings from TMDB (The Movie Database) to portal movies and series.'), ' ',
+    h('p', { class: 'hint' }, t('BuketMatik can add descriptions, posters and ratings from TMDB (The Movie Database) to portal movies and series.'), ' ',
       t('The data is only used for descriptions, posters and ratings; movies and series can be watched without a key too.')),
     status,
     h('label', { class: 'check', style: 'margin:14px 0' }, enabled,
@@ -1386,7 +1386,7 @@ function fillTMDBCard(card, st, note) {
     h('div', { class: 'actions' }, saveKey, test, remove),
     st.enabled && st.keySet && h('details', { class: 'howto' },
       h('summary', {}, t('Wrong movie matched?')),
-      h('p', { class: 'hint', style: 'margin:8px 0' }, t('Dreaminator only picks a TMDB entry when the title and year match unambiguously. Otherwise, or if the pick is wrong, match it manually.')),
+      h('p', { class: 'hint', style: 'margin:8px 0' }, t('BuketMatik only picks a TMDB entry when the title and year match unambiguously. Otherwise, or if the pick is wrong, match it manually.')),
       h('button', { class: 'btn btn-sm', onclick: () => go('settings', 'tmdb') }, icon('search'), t('Match manually'))),
     tmdbNotice(),
   ].filter(Boolean));
@@ -1565,7 +1565,7 @@ async function viewTMDBMatch() {
     } catch (e) {
       if (my !== token) return;
       results.replaceChildren(h('div', { class: 'form-error' }, e.status === 404 && !e.json
-        ? t('Portal search comes with the next Dreaminator version on the receiver.')
+        ? t('Portal search comes with the next BuketMatik version on the receiver.')
         : e.message));
     }
   };
@@ -1618,7 +1618,7 @@ function translatePage() {
   try {
     await refreshState(false);
   } catch (e) {
-    $('#view').replaceChildren(emptyState(t('No connection to Dreaminator'), t('Check that the receiver is on and the tablet is on the same Wi-Fi network.'),
+    $('#view').replaceChildren(emptyState(t('No connection to BuketMatik'), t('Check that the receiver is on and the tablet is on the same Wi-Fi network.'),
       h('button', { class: 'btn btn-primary', onclick: () => location.reload() }, t('Retry'))));
     return;
   }

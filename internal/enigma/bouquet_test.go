@@ -29,10 +29,10 @@ func TestWriteBouquets(t *testing.T) {
 	dir := t.TempDir()
 	index := "#NAME User - bouquets (TV)\n" +
 		"#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.favourites.tv\" ORDER BY bouquet\n" +
-		"#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.dreaminator_old.tv\" ORDER BY bouquet\n"
+		"#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET \"userbouquet.buketmatik_old.tv\" ORDER BY bouquet\n"
 	os.WriteFile(filepath.Join(dir, "bouquets.tv"), []byte(index), 0o644)
 	os.WriteFile(filepath.Join(dir, "userbouquet.favourites.tv"), []byte("#NAME Спутник\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "userbouquet.dreaminator_old.tv"), []byte("#NAME old\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "userbouquet.buketmatik_old.tv"), []byte("#NAME old\n"), 0o644)
 
 	bouquets := []Bouquet{
 		{ID: "ab12", Name: "Избранное", Services: []Service{{Key: "s/1", URL: "http://h/1.ts", Name: "Один"}}},
@@ -44,10 +44,10 @@ func TestWriteBouquets(t *testing.T) {
 
 	got, _ := os.ReadFile(filepath.Join(dir, "bouquets.tv"))
 	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[1], "userbouquet.dreaminator_ab12.tv") || !strings.Contains(lines[2], "favourites") {
+	if len(lines) != 3 || !strings.Contains(lines[1], "userbouquet.buketmatik_ab12.tv") || !strings.Contains(lines[2], "favourites") {
 		t.Errorf("bouquets.tv:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "userbouquet.dreaminator_old.tv")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "userbouquet.buketmatik_old.tv")); !os.IsNotExist(err) {
 		t.Error("stale bouquet must be removed")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "userbouquet.favourites.tv")); err != nil {
@@ -56,7 +56,7 @@ func TestWriteBouquets(t *testing.T) {
 	if backup, _ := os.ReadFile(filepath.Join(dir, "bouquets.tv"+backupExt)); string(backup) != index {
 		t.Error("original bouquets.tv must be backed up")
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "userbouquet.dreaminator_ab12.tv"))
+	b, _ := os.ReadFile(filepath.Join(dir, "userbouquet.buketmatik_ab12.tv"))
 	if !strings.HasPrefix(string(b), "#NAME Избранное\n#SERVICE 4097:0:1:") || !strings.Contains(string(b), "#DESCRIPTION Один") {
 		t.Errorf("bouquet file:\n%s", b)
 	}
@@ -67,7 +67,7 @@ func TestWriteBouquets(t *testing.T) {
 	}
 	got, _ = os.ReadFile(filepath.Join(dir, "bouquets.tv"))
 	lines = strings.Split(strings.TrimSpace(string(got)), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[2], "dreaminator_ab12") {
+	if len(lines) != 3 || !strings.Contains(lines[2], "buketmatik_ab12") {
 		t.Errorf("bottom placement:\n%s", got)
 	}
 }

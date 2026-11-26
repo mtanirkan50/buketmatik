@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/stalker"
 )
 
 // The library is what the TV catalog remembers about the viewer: favorite

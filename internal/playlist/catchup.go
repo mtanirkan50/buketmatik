@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"dreaminator/internal/i18n"
+	"buketmatik/internal/i18n"
 )
 
 // Catchup is a channel's archive (catch-up): how a past programme is asked

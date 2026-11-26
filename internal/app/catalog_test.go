@@ -1,8 +1,8 @@
 package app
 
 import (
+	"buketmatik/internal/stalker/stalkertest"
 	"context"
-	"dreaminator/internal/stalker/stalkertest"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
 func catalogTestApp(t *testing.T) *App {

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"dreaminator/internal/playlist"
-	"dreaminator/internal/stalker"
+	"buketmatik/internal/playlist"
+	"buketmatik/internal/stalker"
 )
 
 // Every catalog row carries two identities. The navigation key is opaque and

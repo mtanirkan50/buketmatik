@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"dreaminator/internal/enigma"
-	"dreaminator/internal/epg"
-	"dreaminator/internal/i18n"
-	"dreaminator/internal/playlist"
+	"buketmatik/internal/enigma"
+	"buketmatik/internal/epg"
+	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
 )
 
 // Archive (catch-up) of the TV catalog: past programmes of playlist channels
