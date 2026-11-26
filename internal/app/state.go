@@ -37,6 +37,9 @@ type Config struct {
 	// TMDB API and picture CDN bases; empty means the real ones (tests use fakes).
 	TMDBAPIBase   string
 	TMDBImageBase string
+	// ConfigFile is config.xml; a file uploaded in the web interface is
+	// saved there, so the receiver keeps it like one copied by hand.
+	ConfigFile string
 }
 
 type Settings struct {

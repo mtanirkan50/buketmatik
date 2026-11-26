@@ -101,6 +101,7 @@ func main() {
 			i18n.SetOverride(c.Language)
 		}
 	}
+	cfg.ConfigFile = *configFile
 	a, err := app.New(cfg, defaults, logger)
 	if err != nil {
 		logger.Fatal(err)
