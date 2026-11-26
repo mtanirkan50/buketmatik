@@ -1,6 +1,6 @@
 # Security
 
-Use the latest stable release, currently **1.0.0**. Security fixes target the current release and development branch; older versions are not maintained separately. See the [installation guide](docs/installation.md) for supported receivers and package selection.
+Use the latest stable release, currently **1.0.1**. Security fixes target the current release and development branch; older versions are not maintained separately. See the [installation guide](docs/installation.md) for supported receivers and package selection.
 
 BuketMatik is intended for a trusted home network. Its HTTP interface asks other devices for a password (user `admin`, password in `/etc/buketmatik/web-password`); requests from the receiver itself need none. Do not expose port 8088 to the internet. Provider credentials and playlists are stored in `/etc/buketmatik/` on the receiver. The service does not transcode streams.
 

@@ -1,4 +1,4 @@
-VERSION ?= 1.0.0
+VERSION ?= 1.0.1
 # make deploy HOST=192.168.1.45 CPU=armv7
 HOST    ?=
 CPU     ?= mipsel
