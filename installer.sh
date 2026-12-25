@@ -303,6 +303,12 @@ installed_anyway() {
 	replaced && /usr/bin/buketmatik -ping >/dev/null 2>&1
 }
 
+# opkg_install OPTION...: what opkg says goes to a file, its result to rc.
+opkg_install() {
+	opkg install "$@" "$FILE" </dev/null >"$WORK/opkg.log" 2>&1
+	rc=$?
+}
+
 could_not_install() {
 	die "$1 could not install $ASSET (see the messages above)." "$1, $ASSET paketini kuramadı (yukarıdaki iletilere bakın)." \
 		"$1 konnte $ASSET nicht installieren (siehe Meldungen oben)."
@@ -385,12 +391,21 @@ do_install() {
 		# Fresh lists: the service installs ServiceApp and EPGImport next.
 		say "Updating the package lists (opkg update)..." "Paket listeleri güncelleniyor (opkg update)..." "Paketlisten werden aktualisiert (opkg update)..."
 		opkg update </dev/null >/dev/null 2>&1 || say "Note: opkg update failed." "Not: opkg update başarısız oldu." "Hinweis: opkg update ist fehlgeschlagen."
-		# An older release only when it was asked for. With force some opkg
-		# versions remove the old package first, lists and logos included: so
-		# only for the release that is installed already, where opkg does
-		# nothing without it.
-		opkg install ${BUKETMATIK_VERSION:+--force-downgrade} "$FILE" </dev/null || installed_anyway || could_not_install opkg
-		replaced || opkg install --force-reinstall "$FILE" </dev/null || installed_anyway || could_not_install opkg
+		say "Installing..." "Kuruluyor..." "Wird installiert..."
+		# An older release only when it was asked for.
+		opkg_install ${BUKETMATIK_VERSION:+--force-downgrade}
+		# opkg wants force for the release that is installed already: without
+		# it old versions do nothing, and current ones refuse the file. Not
+		# for anything else: with force old versions remove the installed
+		# package first, lists and logos included, and one that is refused
+		# then would leave nothing.
+		if ! replaced && { [ $rc = 0 ] || grep -q "matches the installed version" "$WORK/opkg.log"; }; then
+			say "This release is installed already; it is installed once more." "Bu sürüm zaten kurulu; bir kez daha kuruluyor." \
+				"Diese Version ist schon installiert; sie wird noch einmal installiert."
+			opkg_install --force-reinstall
+		fi
+		cat "$WORK/opkg.log"
+		[ $rc = 0 ] || installed_anyway || could_not_install opkg
 	else
 		dpkg -i "$FILE" </dev/null || installed_anyway || could_not_install dpkg
 	fi

@@ -243,6 +243,18 @@ END
 	if grep -q "from before" $extensions/BuketMatik/version.py; then fail "the update installed nothing"; fi
 	one_service "after a self-update"
 	lists_on_tv "after a self-update"
+
+	if [ "$format" = opkg ] && have curl; then
+		step "the installer, for the version that is installed already"
+		echo "# from before" >>$extensions/BuketMatik/version.py
+		BUKETMATIK_BASE_URL=file://$PWD/$(dirname "$pkg") sh installer.sh >/tmp/installer.log 2>&1 || {
+			cat /tmp/installer.log
+			fail "installer.sh"
+		}
+		cat /tmp/installer.log
+		if grep -q "from before" $extensions/BuketMatik/version.py; then fail "the installer installed nothing"; fi
+		one_service "after the installer"
+	fi
 fi
 
 step "stop"

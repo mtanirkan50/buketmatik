@@ -74,10 +74,10 @@ func ReadStatus(file string) (Status, bool) {
 
 // InstallCommands are how the image installs a package file, and how it does
 // when its database names that version already: one that did not start and
-// had to make room for the version before. opkg then does nothing without
-// force. With it, some opkg versions remove the old package first, lists and
-// logos included, and leave nothing when they cannot install the new one: so
-// only then.
+// had to make room for the version before. opkg wants force for that. With
+// it, old opkg versions remove the installed package first, lists and logos
+// included, and leave nothing when they cannot install the new one: so only
+// then.
 func InstallCommands(manager, file string) (install, again []string) {
 	if manager == "dpkg" {
 		return []string{"dpkg", "-i", file}, nil
@@ -210,7 +210,9 @@ func (a *Applier) Apply(p Plan) error {
 	a.status(p, st)
 	before, _ := os.Stat(p.Binary)
 	out, err := a.install(p.Install)
-	if err == nil && len(p.Again) > 0 && unchanged(before, p.Binary) {
+	// Without force old opkg versions do nothing for a version they know, and
+	// current ones refuse its file.
+	if len(p.Again) > 0 && unchanged(before, p.Binary) && (err == nil || strings.Contains(out, "matches the installed version")) {
 		out, err = a.install(p.Again)
 	}
 	// Which version answers is what counts: opkg also ends with an error when

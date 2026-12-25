@@ -302,28 +302,36 @@ func TestInstallCommands(t *testing.T) {
 	}
 }
 
-// Some opkg versions remove the old package before a forced installation:
-// it is forced only when opkg did nothing, because its database names the
-// version already.
+// Old opkg versions remove the installed package before a forced
+// installation: it is forced only for a version that opkg knows already.
 func TestForceOnlyForAKnownVersion(t *testing.T) {
-	for known, want := range map[bool]string{false: "opkg install", true: "opkg install, opkg install --force-reinstall"} {
+	const install, force = "opkg install", "opkg install --force-reinstall"
+	for _, tt := range []struct {
+		name, says string
+		err        error
+		want       string
+	}{
+		{"new version", "", nil, install},
+		{"known to an old opkg", "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date.", nil, install + ", " + force},
+		{"known to a current opkg", " * opkg_prepare_file_for_install: Refusing to load file 'p.ipk' as it matches the installed version of enigma2-plugin-extensions-buketmatik (1.1.0).",
+			errors.New("exit status 255"), install + ", " + force},
+		{"refused", "BuketMatik needs about 16 MB on the receiver's flash", errors.New("exit status 255"), install},
+	} {
 		var r *receiver
 		r, a := newReceiver(t, func(n int) (string, error, string) {
-			if known && n == 1 {
-				return "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date.", nil, "1.0.0"
+			if n == 1 && tt.says != "" {
+				return tt.says, tt.err, "1.0.0"
 			}
 			os.WriteFile(r.plan.Binary, []byte("the new program"), 0o755)
 			return "Configuring enigma2-plugin-extensions-buketmatik.", nil, "1.1.0"
 		})
 		r.plan.Install, r.plan.Again = InstallCommands("opkg", r.plan.Package)
-		if err := a.Apply(r.plan); err != nil {
-			t.Fatal(err)
+		err := a.Apply(r.plan)
+		if (err != nil) != (tt.name == "refused") {
+			t.Errorf("%s: %v", tt.name, err)
 		}
-		if got := strings.ReplaceAll(strings.Join(r.calls, ", "), " "+r.plan.Package, ""); got != want {
-			t.Errorf("known %v: calls %q, want %q", known, got, want)
-		}
-		if s := r.status(); s.State != "done" {
-			t.Errorf("known %v: status %+v", known, s)
+		if got := strings.ReplaceAll(strings.Join(r.calls, ", "), " "+r.plan.Package, ""); got != tt.want {
+			t.Errorf("%s: calls %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

@@ -129,7 +129,7 @@ esac
 
 // unpack puts the program in place, as another file than the one before.
 // FAKE_FAIL=other: an error all the same, about another package.
-// FAKE_KNOWN: opkg's database names the version already.
+// FAKE_KNOWN=old or new: opkg, an old or a current one, knows the version.
 const unpack = `[ "${FAKE_FAIL:-other}" = other ] || exit 1
 	[ ! -e "$FAKE_ROOT/etc/buketmatik/config.xml" ] || echo "first start with $(cat "$FAKE_ROOT/etc/buketmatik/config.xml")" >> "$FAKELOG"
 	mkdir -p "$FAKE_ROOT/etc/buketmatik"
@@ -147,7 +147,8 @@ install)
 	for file; do :; done
 	case "$FAKE_KNOWN $*" in
 	*force-reinstall* | " "*) ;;
-	*) echo "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date."; exit 0 ;;
+	old*) echo "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date."; exit 0 ;;
+	*) echo " * opkg_prepare_file_for_install: Refusing to load file '$file' as it matches the installed version of enigma2-plugin-extensions-buketmatik (1.1.0)." >&2; exit 255 ;;
 	esac
 	` + unpack + `
 	;;
@@ -445,6 +446,10 @@ func TestRefusals(t *testing.T) {
 			if tt.name != "opkg fails" && tt.name != "service does not answer" && (called(calls, "opkg install", "") || called(calls, "dpkg -i", "")) {
 				t.Errorf("installed anyway: %q", calls)
 			}
+			// Old opkg versions would first remove the version that runs.
+			if called(calls, "opkg install --force-reinstall", "") {
+				t.Errorf("forced: %q", calls)
+			}
 		})
 	}
 }
@@ -599,11 +604,14 @@ func TestReport(t *testing.T) {
 		t.Errorf("an older version on request: %q", calls)
 	}
 	// The release that is installed already: put in place once more.
-	r.env = []string{"FAKE_KNOWN=1"}
-	os.Remove(filepath.Join(r.root, "installed"))
-	out, calls, err = r.run()
-	if err != nil || r.installed() == "" || !called(calls, "opkg install --force-reinstall ", ".ipk") {
-		t.Errorf("the same version again: %v %q\n%s", err, calls, out)
+	for _, opkg := range []string{"old", "new"} {
+		r.env = []string{"FAKE_KNOWN=" + opkg}
+		os.Remove(filepath.Join(r.root, "installed"))
+		out, calls, err = r.run()
+		if err != nil || r.installed() == "" || !called(calls, "opkg install --force-reinstall ", ".ipk") ||
+			!strings.Contains(out, "installed already") || strings.Contains(out, "Refusing") {
+			t.Errorf("the same version again, %s opkg: %v %q\n%s", opkg, err, calls, out)
+		}
 	}
 }
 
