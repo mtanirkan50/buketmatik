@@ -201,7 +201,10 @@ jobs:
           done
       - name: Debian package with systemd (as on DreamOS), updated by installer.sh
         run: sudo sh tools/ci/install-test.sh deb dist/release/buketmatik_arm64.deb dist/before/buketmatik_arm64.deb
+      # The installations do not depend on each other: one that fails does
+      # not hide the next.
       - name: opkg package scripts with busybox sh, without systemd (as on OpenATV)
+        if: ${{ !cancelled() }}
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src \
             debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 \
@@ -211,6 +214,7 @@ jobs:
       # busybox: ash, no update-rc.d, no setsid, a start-stop-daemon with the
       # basic options. This opkg wants the three parts in a tar, not in an ar.
       - name: An old opkg with busybox (OpenWrt)
+        if: ${{ !cancelled() }}
         run: |
           for from in before release; do
             parts=$(mktemp -d)
@@ -224,6 +228,7 @@ jobs:
             /bin/ash tools/ci/install-test.sh opkg dist/openwrt/release/buketmatik_aarch64.ipk dist/openwrt/before/buketmatik_aarch64.ipk
       # The opkg OpenPLi and OpenATV build today (OpenEmbedded scarthgap).
       - name: A current opkg (0.6.3 with libsolv)
+        if: ${{ !cancelled() }}
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src \
             debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 sh -euc '

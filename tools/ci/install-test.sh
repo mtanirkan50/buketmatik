@@ -112,8 +112,22 @@ mkdir -p /var/run /var/lock /var/lib/opkg/lists # made by the boot scripts, whic
 if [ -n "$older" ]; then
 	step "the version before"
 	install_package "$older"
-	wait_for "$(/usr/bin/buketmatik -version)"
-	one_service "of the version before"
+	before=$(/usr/bin/buketmatik -version)
+	case "$before" in
+	1.0.*)
+		# Its init script wants a start-stop-daemon with -N, which a small
+		# busybox does not have: there it never ran, and the update has to
+		# make it work.
+		start-stop-daemon --help 2>&1 | grep -q -e -N || before=
+		;;
+	esac
+	if [ -n "$before" ]; then
+		wait_for "$before"
+		one_service "of the version before"
+	else
+		services
+		[ $n -eq 0 ] || fail "$n services of the version before, which cannot start here"
+	fi
 	step "update to $version"
 	if [ "$format" = deb ]; then
 		echo '<config><language>de</language></config>' >/tmp/my-config.xml
