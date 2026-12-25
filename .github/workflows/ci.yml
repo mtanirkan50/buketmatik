@@ -218,7 +218,8 @@ jobs:
             (cd "$parts" && ar x "$OLDPWD/dist/$from/buketmatik_aarch64.ipk" && tar -czf ../parts.tar.gz ./debian-binary ./control.tar.gz ./data.tar.gz)
             mv "$parts/../parts.tar.gz" "dist/openwrt/$from/buketmatik_aarch64.ipk"
           done
-          docker run --rm -v "$PWD:/src:ro" -w /src \
+          # OpenWrt has its own names for platforms.
+          docker run --rm --platform linux/aarch64_generic -v "$PWD:/src:ro" -w /src \
             openwrt/rootfs:armsr-armv8-23.05.6@sha256:38d2f7f900a1fa87654bd135bc1e0cc3073635ce4fd50247159998120b2c8a66 \
             /bin/ash tools/ci/install-test.sh opkg dist/openwrt/release/buketmatik_aarch64.ipk dist/openwrt/before/buketmatik_aarch64.ipk
       # The opkg OpenPLi and OpenATV build today (OpenEmbedded scarthgap).
