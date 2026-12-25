@@ -35,6 +35,7 @@ func TestReloadRequestRoutes(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
 		req.RemoteAddr = "127.0.0.1:40000" // the plugin on the receiver itself
+		req.Host = "127.0.0.1:8088"
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, req)
 		var out map[string]any

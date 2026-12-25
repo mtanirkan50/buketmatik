@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"buketmatik/internal/box"
 	"buketmatik/internal/i18n"
 )
 
@@ -44,13 +45,18 @@ import (
 // ProvisionConfig is the parsed config.xml. Optional numbers stay strings so
 // that a missing element leaves the current setting alone.
 type ProvisionConfig struct {
-	XMLName     xml.Name            `xml:"config"`
-	Language    string              `xml:"language,omitempty"`
-	StreamType  string              `xml:"streamtype,omitempty"`
-	RefreshHour string              `xml:"refreshhour,omitempty"`
-	BouquetTop  string              `xml:"bouquettop,omitempty"`
-	Picons      string              `xml:"picons,omitempty"`
-	Suppliers   []ProvisionSupplier `xml:"supplier"`
+	XMLName      xml.Name            `xml:"config"`
+	Language     string              `xml:"language,omitempty"`
+	StreamType   string              `xml:"streamtype,omitempty"`
+	RefreshHour  string              `xml:"refreshhour,omitempty"`
+	BouquetTop   string              `xml:"bouquettop,omitempty"`
+	Picons       string              `xml:"picons,omitempty"`
+	EPGDays      string              `xml:"epgdays,omitempty"`
+	UserAgent    string              `xml:"useragent,omitempty"`
+	StreamFormat string              `xml:"streamformat,omitempty"`
+	InsecureTLS  string              `xml:"insecuretls,omitempty"`
+	AutoUpdate   string              `xml:"autoupdate,omitempty"`
+	Suppliers    []ProvisionSupplier `xml:"supplier"`
 }
 
 type ProvisionSupplier struct {
@@ -76,21 +82,28 @@ type ProvisionSupplier struct {
 // BoxMACPath is where <mac>auto</mac> reads the receiver's own address.
 var BoxMACPath = "/sys/class/net/eth0/address"
 
+func ownMAC() string {
+	if b, err := os.ReadFile(BoxMACPath); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	return box.MAC("/")
+}
+
 // ParseProvision reads config.xml content.
 func ParseProvision(data []byte) (ProvisionConfig, error) {
 	var c ProvisionConfig
 	if err := xml.Unmarshal(data, &c); err != nil {
-		return c, fmt.Errorf("invalid XML: %w", err)
+		return c, fmt.Errorf(i18n.T("The file is not valid XML: %w"), err)
 	}
 	seen := map[string]bool{}
 	for i, s := range c.Suppliers {
 		name := strings.TrimSpace(s.Name)
 		if name == "" {
-			return c, fmt.Errorf("supplier %d has no <name>", i+1)
+			return c, errors.New(i18n.T("<supplier> number %d has no <name>", i+1))
 		}
 		key := strings.ToLower(name)
 		if seen[key] {
-			return c, fmt.Errorf("supplier %q appears twice", name)
+			return c, errors.New(i18n.T("The <supplier> “%s” appears twice", name))
 		}
 		seen[key] = true
 	}
@@ -143,11 +156,9 @@ func (s ProvisionSupplier) input() (SourceInput, error) {
 		}
 		mac := strings.TrimSpace(s.MAC)
 		if strings.EqualFold(mac, "auto") {
-			b, err := os.ReadFile(BoxMACPath)
-			if err != nil {
-				return in, fmt.Errorf("<mac>auto</mac>: cannot read the receiver's MAC: %w", err)
+			if mac = ownMAC(); mac == "" {
+				return in, i18n.Error("<mac>auto</mac>: the receiver's own MAC address cannot be read")
 			}
-			mac = strings.TrimSpace(string(b))
 		}
 		in.MAC, in.Serial, in.DeviceID, in.DeviceID2 = mac, s.Serial, s.DeviceID, s.DeviceID2
 	case "xtream":
@@ -202,7 +213,7 @@ func (a *App) Provision(data []byte) (refresh []string, err error) {
 		}
 		plan = append(plan, p)
 	}
-	settings, err := a.provisionSettings(cfg)
+	settings, err := provisionSettings(a.settings(), cfg)
 	if err != nil {
 		a.setProvisionError(err)
 		return nil, err
@@ -262,17 +273,16 @@ func (a *App) Provision(data []byte) (refresh []string, err error) {
 	return refresh, a.save()
 }
 
-func (a *App) provisionSettings(cfg ProvisionConfig) (Settings, error) {
-	a.mu.Lock()
-	s := a.st.Settings
-	a.mu.Unlock()
-	if n, set, err := intSetting(cfg.StreamType); err != nil || (set && n != 4097 && n != 5001 && n != 5002) {
-		return s, fmt.Errorf("<streamtype> must be 4097, 5001 or 5002")
+// provisionSettings puts the file's settings over s; what the file does not
+// name stays as it is.
+func provisionSettings(s Settings, cfg ProvisionConfig) (Settings, error) {
+	if n, set, err := intSetting(cfg.StreamType); err != nil || (set && !validPlayer(n)) {
+		return s, i18n.Error("<streamtype> must be 4097, 5001, 5002 or 1")
 	} else if set {
 		s.ServiceType = n
 	}
 	if n, set, err := intSetting(cfg.RefreshHour); err != nil || (set && (n < -1 || n > 23)) {
-		return s, fmt.Errorf("<refreshhour> must be -1 or 0..23")
+		return s, i18n.Error("<refreshhour> must be -1 (off) or an hour from 0 to 23")
 	} else if set {
 		s.RefreshHour = n
 	}
@@ -281,6 +291,33 @@ func (a *App) provisionSettings(cfg ProvisionConfig) (Settings, error) {
 	}
 	if v, set := xmlBool(cfg.Picons); set {
 		s.Picons = v
+	}
+	if n, set, err := intSetting(cfg.EPGDays); err != nil || (set && (n < 1 || n > maxEPGDays)) {
+		return s, errors.New(i18n.T("<epgdays> must be a number from 1 to %d", maxEPGDays))
+	} else if set {
+		s.EPGDays = n
+	}
+	if v := strings.TrimSpace(cfg.UserAgent); v != "" {
+		s.UserAgent = v
+	}
+	switch v := strings.ToLower(strings.TrimSpace(cfg.StreamFormat)); v {
+	case "":
+	case "ts":
+		s.StreamFormat = "ts"
+	case "m3u8", "hls":
+		s.StreamFormat = "m3u8"
+	default:
+		return s, i18n.Error("<streamformat> must be ts or m3u8")
+	}
+	if v, set := xmlBool(cfg.InsecureTLS); set {
+		s.InsecureTLS = v
+	}
+	switch v := strings.ToLower(strings.TrimSpace(cfg.AutoUpdate)); v {
+	case "":
+	case "off", "notify", "install":
+		s.AutoUpdate = v
+	default:
+		return s, i18n.Error("<autoupdate> must be off, notify or install")
 	}
 	s.normalize()
 	return s, nil
@@ -349,7 +386,7 @@ func (a *App) removeSourceLocked(id string) {
 	delete(a.index, id)
 	delete(a.stalkers, id)
 	delete(a.catalogs, id)
-	os.Remove(a.cachePath(id))
+	a.removeChannels(id)
 	os.Remove(a.uploadPath(id))
 }
 
@@ -475,6 +512,41 @@ func (a *App) syncAutoBouquetsLocked(sourceID string) {
 	}
 }
 
+// fillAutoBouquetsLocked gives the automatic lists their channels back after
+// a start; state.json leaves them out (see save). For the TV nothing changed.
+func (a *App) fillAutoBouquetsLocked(sourceID string) {
+	byGroup := map[string]*Bouquet{}
+	for _, b := range a.st.Bouquets {
+		if b.AutoSource == sourceID && len(b.Channels) == 0 {
+			byGroup[b.AutoGroup] = b
+		}
+	}
+	if len(byGroup) == 0 {
+		return
+	}
+	// "No group" is a word of the language the list was made in: it is the
+	// list whose group no channel has.
+	real := map[string]bool{}
+	for _, c := range a.channels[sourceID] {
+		real[c.Group] = true
+	}
+	var none *Bouquet
+	for g, b := range byGroup {
+		if !real[g] {
+			none = b
+		}
+	}
+	for _, c := range a.channels[sourceID] {
+		b := byGroup[c.Group]
+		if c.Group == "" {
+			b = none
+		}
+		if b != nil {
+			b.Channels = append(b.Channels, ChannelRef{Source: sourceID, ID: c.ID, Name: c.Name})
+		}
+	}
+}
+
 func sameRefs(a, b []ChannelRef) bool {
 	if len(a) != len(b) {
 		return false
@@ -516,12 +588,7 @@ func (a *App) WatchProvision(ctx context.Context, path string, every time.Durati
 			a.applyIfDirty(ctx)
 			return
 		}
-		for _, id := range ids {
-			if ctx.Err() != nil {
-				return
-			}
-			a.RefreshSource(ctx, id)
-		}
+		a.refreshOrRetry(ctx, ids)
 		a.applyIfDirty(ctx)
 	}
 	check()
@@ -545,6 +612,6 @@ func (a *App) applyIfDirty(ctx context.Context) {
 		return
 	}
 	if err := a.Apply(ctx); err != nil {
-		a.log.Printf("config.xml: send to TV: %v", err)
+		a.log.Printf("automatic lists: %v", err)
 	}
 }

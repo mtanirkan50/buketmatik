@@ -84,7 +84,7 @@ export function receiverUI({ h, api, icon, grip, makeSortable, go, render, toast
   async function detail(id) {
     if (!drafts.has(id)) drafts.set(id, draft(await api.get(path(id))));
     const d = drafts.get(id);
-    const redraw = () => views.get(id)?.();
+    const redraw = () => { if (views.has(id)) views.get(id)(); };
     const section = h('section', { class: 'receiver-editor' });
     const reloadDraft = async () => {
       if (d.busy) return;

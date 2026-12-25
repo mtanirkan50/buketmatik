@@ -9,7 +9,13 @@ screen laid out from the plugin's own skin.
     python3 tools/plugin-harness/run.py [preview.html]
     BUKETMATIK=http://127.0.0.1:8088 python2 tools/plugin-harness/run.py
 
-Runs on Python 2.7 and 3, like the plugin.
+Runs on Python 2.7 and 3, like the plugin. IMAGE picks whose Enigma2 the
+fakes follow, because they differ where a plugin touches them:
+
+    oea      openATV, OpenPLi and their relatives, VTi
+    dreamos  Dreambox DreamOS: signals instead of callback lists, labels
+             without borders, helperfnc for the channel menu
+    vuplus   the original Vu+ image: an old Enigma2 without the additions
 """
 from __future__ import print_function
 
@@ -17,13 +23,19 @@ import base64
 import io
 import os
 import sys
+import tempfile
 import time
 import types
+import weakref
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASE = os.environ.get("BUKETMATIK", "http://127.0.0.1:8088")
 WIDTH = int(os.environ.get("DESKTOP_WIDTH", "1920"))
+IMAGE = os.environ.get("IMAGE", "oea")
+assert IMAGE in ("oea", "dreamos", "vuplus"), IMAGE
+DREAMOS = IMAGE == "dreamos"
+OLD = IMAGE != "oea"  # no remembered film, no session for the PIN, no menu entry for plugins
 
 
 # ---------------------------------------------------------------- fakes
@@ -86,6 +98,46 @@ class Failure(object):
         self.value = value
 
 
+class Connection(object):
+    def __init__(self, fn):
+        self.fn = fn
+
+
+class Signal(object):
+    """DreamOS: a handler is called for as long as its connection is kept."""
+
+    def __init__(self):
+        self.connections = []
+
+    def connect(self, fn):
+        connection = Connection(fn)
+        self.connections.append(weakref.ref(connection))
+        return connection
+
+    def handlers(self):
+        return [c().fn for c in self.connections if c() is not None]
+
+
+class CallbackList(object):
+    """The other images: PictureData.get() is a list."""
+
+    def __init__(self):
+        self.functions = []
+
+    def get(self):
+        return self.functions
+
+    def handlers(self):
+        return list(self.functions)
+
+
+def fire(timer):
+    """The time of an eTimer has come."""
+    timer.active = None
+    for fn in timer.timeout.handlers() if DREAMOS else list(timer.callback):
+        fn()
+
+
 class Deferred(object):
     """Runs the job right away: good enough to drive the plugin's logic."""
 
@@ -112,7 +164,10 @@ def install_fakes():
 
     class eTimer(object):
         def __init__(self):
-            self.callback = []
+            if DREAMOS:
+                self.timeout = Signal()
+            else:
+                self.callback = []
             self.active = None
 
         def start(self, ms, single=False):
@@ -152,17 +207,10 @@ def install_fakes():
         def __init__(self, value):
             self.value = value
 
-    class Signal(object):
-        def __init__(self):
-            self.handlers = []
-
-        def get(self):
-            return self.handlers
-
     class ePicLoad(object):
         """Decodes nothing: hands back the file name as the 'pixmap'."""
         def __init__(self):
-            self.PictureData = Signal()
+            self.PictureData = Signal() if DREAMOS else CallbackList()
             self.para = None
             self.data = None
 
@@ -171,7 +219,7 @@ def install_fakes():
 
         def startDecode(self, path):
             self.data = path
-            for f in self.PictureData.get():
+            for f in self.PictureData.handlers():
                 f("")
             return 0
 
@@ -199,8 +247,12 @@ def install_fakes():
     module("Components.ActionMap").ActionMap = ActionMap
 
     class ParentalControl(object):
-        def isServicePlayable(self, ref, callback, session=None):
-            return True
+        if OLD:
+            def isServicePlayable(self, ref, callback):
+                return True
+        else:
+            def isServicePlayable(self, ref, callback, session=None):
+                return True
     module("Components.ParentalControl").parentalControl = ParentalControl()
 
     class Label(object):
@@ -272,11 +324,20 @@ def install_fakes():
     class PluginDescriptor(object):
         WHERE_PLUGINMENU = "pluginmenu"
         WHERE_EXTENSIONSMENU = "extensionsmenu"
+        WHERE_AUTOSTART = "autostart"
         WHERE_SESSIONSTART = "sessionstart"
         WHERE_EVENTINFO = "eventinfo"
+        if DREAMOS:
+            WHERE_CHANNEL_CONTEXT_MENU = "channelmenu"
 
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
+        # The names every image takes; another one stops the plugin there.
+        def __init__(self, name="Plugin", where=(), description="", icon=None, fnc=None, wakeupfnc=None,
+                     needsRestart=None, internal=False, weight=0, **more):
+            self.helperfnc = more.pop("helperfnc", None) if DREAMOS else None
+            if more:
+                raise TypeError("unexpected keyword argument %s" % ", ".join(more))
+            self.name, self.where, self.description, self.icon, self.fnc = name, where, description, icon, fnc
+            self.needsRestart = needsRestart
 
     module("Plugins.Plugin").PluginDescriptor = PluginDescriptor
 
@@ -296,6 +357,9 @@ def install_fakes():
         def show(self):
             self.shown = True
 
+        def hide(self):
+            self.shown = False
+
         def close(self, *retval):
             self.closed_with = retval
             for f in self.onClose:
@@ -303,7 +367,7 @@ def install_fakes():
             # GUISkin.deleteGUIScreen walks the components like this; an
             # attribute shadowing dict.items/values crashes Enigma2 on close.
             for name, val in self.items():
-                assert hasattr(val, "instance") or name == "actions" or val is None, name
+                assert hasattr(val, "instance") or name in ("actions", "buketmatik_back") or val is None, name
             list(self.values())
 
     module("Screens.Screen").Screen = Screen
@@ -324,7 +388,8 @@ def install_fakes():
 
     config = types.ModuleType("config")
     config.usage = types.ModuleType("usage")
-    config.usage.last_movie_played = ConfigValue()
+    if not OLD:
+        config.usage.last_movie_played = ConfigValue()
     config.plugins = ConfigSubsection()
     components_config = module("Components.config")
     components_config.config = config
@@ -332,6 +397,7 @@ def install_fakes():
     components_config.ConfigText = ConfigText
 
     class MessageBox(Screen):
+        TYPE_YESNO = 0
         TYPE_INFO = 1
 
         def __init__(self, session, text, kind=0, timeout=0):
@@ -342,14 +408,21 @@ def install_fakes():
     class MoviePlayer(Screen):
         def __init__(self, session, service):
             Screen.__init__(self, session)
-            self.cur_service = service
+            if not OLD:
+                self.cur_service = service
             self.lastservice = session.nav.getCurrentlyPlayingServiceOrGroup()
             session.nav.playService(service)
             self.onClose.append(self.restore)
+
         def restore(self):
             self.session.nav.playService(self.lastservice)
-            config.usage.last_movie_played.value = self.cur_service.toString()
-            config.usage.last_movie_played.save()
+            if not OLD:
+                config.usage.last_movie_played.value = self.cur_service.toString()
+                config.usage.last_movie_played.save()
+
+        if not OLD:
+            def leavePlayerOnExit(self):
+                """The Back key: hides the bar, or leaves."""
     class InfoBar(Screen):
         instance = None
     infobar = module("Screens.InfoBar")
@@ -383,9 +456,35 @@ def xy(value):
     return int(a), int(b)
 
 
+# What every image's widgets take. DreamOS calls the setter without looking,
+# so an attribute the widget does not have ends Enigma2 there: labels have no
+# border (elsewhere it would outline the letters anyway).
+COMMON = {"name", "source", "render", "position", "size", "zPosition", "backgroundColor", "transparent"}
+LABEL = COMMON | {"text", "font", "foregroundColor", "halign", "valign", "noWrap", "shadowColor", "shadowOffset"}
+ATTRIBUTES = {
+    "Label": LABEL,
+    "eLabel": LABEL,
+    "Pixmap": COMMON | {"pixmap", "alphatest", "scale"},
+    "ePixmap": COMMON | {"pixmap", "alphatest", "scale"},
+    "ProgressBar": COMMON | {"foregroundColor", "borderWidth", "borderColor", "pixmap", "orientation"},
+}
+
+
+def check_attributes(kind, el):
+    unknown = set(el.keys()) - ATTRIBUTES[kind]
+    assert not unknown, "%s %s: not every image's %s has %s" % (el.tag, el.get("name"), kind, ", ".join(sorted(unknown)))
+
+
 def layout(screen_obj):
     """Give widgets their skin sizes, then fire onLayoutFinish like Enigma2."""
     root, elements = parse_skin(screen_obj.skin)
+    for el in elements:
+        if el.tag in ATTRIBUTES:
+            check_attributes(el.tag, el)
+        elif el.get("source"):
+            check_attributes({"Label": "Label", "Pixmap": "Pixmap"}[el.get("render")], el)
+        elif el.tag == "widget" and el.get("name") in screen_obj:
+            check_attributes(type(screen_obj[el.get("name")]).__name__, el)
     for el in elements:
         name = el.get("name")
         if el.tag == "widget" and el.get("source"):
@@ -394,7 +493,7 @@ def layout(screen_obj):
             assert name in screen_obj, "skin widget %r has no component" % name
             screen_obj[name].instance.sz = Size(*xy(el.get("size")))
     for name in screen_obj:
-        if name != "actions":
+        if name not in ("actions", "buketmatik_back"):
             assert any(el.get("name") == name for el in elements), "component %r missing from skin" % name
     for f in screen_obj.onLayoutFinish:
         f()
@@ -474,15 +573,12 @@ def main():
     install_fakes()
     sys.path.insert(0, os.path.join(ROOT, "plugin", "BuketMatik"))
     import plugin  # noqa: E402
+    import ui_api  # noqa: E402
 
-    plugin.BASE = BASE
-    for width in (1920, 1280):
+    ui_api.BASE = BASE
+    plugin.QR_PATH = os.path.join(tempfile.gettempdir(), "buketmatik-qr.png")  # Windows has no /tmp
+    for width in (1920, 1280, 720):
         check_bounds(plugin.scale_skin(plugin.SKIN, width))
-
-    descriptors = plugin.Plugins()
-    assert [d.where for d in descriptors] == ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"]
-    assert descriptors[-2].fnc is plugin.archive_session
-    assert descriptors[-1].fnc is plugin.reload_session
 
     screen = plugin.BuketMatikScreen(session=None)
     screen.show()  # Enigma2 Session.execBegin calls Screen.show without arguments.
@@ -503,7 +599,7 @@ def main():
     screen["actions"].actions["yellow"]()
     time.sleep(0.5)
     screen.poll()
-    print("yellow:", to_text(screen["status"].getText()).split("\n")[0])
+    print("yellow:", to_text(screen["status"].getText()).split("\n")[2])
     for _ in range(60):
         if screen.timer.active == 10000:
             break
@@ -512,10 +608,26 @@ def main():
     assert screen.timer.active == 10000, "refresh did not finish"
 
     if len(sys.argv) > 1:
+        # The plugin deletes the code once it is on the screen.
+        with open(plugin.QR_PATH, "wb") as f:
+            f.write(ui_api.fetch("/api/qr.png?size=480"))
         preview(screen, sys.argv[1], plugin.QR_PATH)
+        os.remove(plugin.QR_PATH)
         print("preview:", sys.argv[1])
 
-    plugin.BASE = "http://127.0.0.1:1"
+    # The talk with the service: it learns about this Enigma2 and gives work.
+    import link  # noqa: E402
+    import receiver  # noqa: E402
+
+    class Playing(object):
+        nav = None
+    asked = link.Link(sys.modules["enigma"].eTimer(), sys.modules["twisted.internet.threads"].deferToThread, Playing())
+    asked.reload = lambda: None
+    asked.tick()
+    assert asked.failures == 0 and not asked.need_info, "the service did not take the plugin's report"
+    assert receiver.info("x")["commands"], "no commands offered"
+
+    ui_api.BASE = "http://127.0.0.1:1"
     screen.poll()
     print("offline:", to_text(screen["status"].getText()).split("\n")[0])
     assert u"not responding" in to_text(screen["status"].getText())

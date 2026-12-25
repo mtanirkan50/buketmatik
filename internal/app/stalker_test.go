@@ -15,6 +15,59 @@ import (
 	"buketmatik/internal/stalker/stalkertest"
 )
 
+// A portal's channels lead to this service, so its port is in the lists: a
+// new port sends them to the TV again by itself. And a portal that suddenly
+// has no channels does not empty them.
+func TestPortalChannelsFollowThePort(t *testing.T) {
+	portal := &stalkertest.Portal{Path: "/server/load.php", TokenUses: 5, Channels: []stalkertest.Channel{{ID: "7", Name: "One", Genre: "G", Stream: "http://cdn.example/1.ts"}}}
+	srv := httptest.NewServer(portal)
+	defer srv.Close()
+	b := newBox(t, nil)
+	ctx := context.Background()
+	src, err := b.AddSource(SourceInput{Name: "P", Type: "stalker", Server: srv.URL + "/c/", MAC: "00:1A:79:12:34:56"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Wait()
+	if err := b.RefreshSource(ctx, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.ModifyBouquet(b.st.Bouquets[0].ID, []ChannelRef{{Source: src.ID, ID: "7"}}, nil)
+	if err := b.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.Wait()
+	list := func() string {
+		data, _ := os.ReadFile(filepath.Join(b.conf.E2Dir, "userbouquet.buketmatik_"+b.st.Bouquets[0].ID+".tv"))
+		return string(data)
+	}
+	if !strings.Contains(list(), "127.0.0.1%3a8088/stalker/") {
+		t.Fatalf("list:\n%s", list())
+	}
+
+	b.conf.Port = "8090"
+	after := b.start(DefaultSettings())
+	after.afterStart(ctx)
+	after.Wait()
+	if !strings.Contains(list(), "127.0.0.1%3a8090/stalker/") || strings.Contains(list(), "8088") {
+		t.Fatalf("after the port changed:\n%s", list())
+	}
+	again := b.start(DefaultSettings())
+	again.afterStart(ctx)
+	again.Wait()
+	if n := strings.Count(b.out.String(), "to the TV again"); n != 1 {
+		t.Fatalf("sent %d times, want once:\n%s", n, b.out)
+	}
+
+	portal.Channels = nil
+	if err := again.RefreshSource(ctx, src.ID); err == nil {
+		t.Fatal("no channels at all, and no error")
+	}
+	if n := len(again.Channels(src.ID, "", "", 0, 0).Items); n != 1 {
+		t.Fatalf("%d channels left", n)
+	}
+}
+
 func TestStalkerSource(t *testing.T) {
 	portal := &stalkertest.Portal{
 		Path:      "/stalker_portal/server/load.php",
@@ -55,7 +108,7 @@ func TestStalkerSource(t *testing.T) {
 	if err := a.RefreshSource(ctx, "st1"); err != nil {
 		t.Fatal(err)
 	}
-	page := a.Channels("st1", "", "", 0)
+	page := a.Channels("st1", "", "", 0, 0)
 	if page.Total != 2 || page.Items[1].Group != "Новости" {
 		t.Fatalf("channels = %+v", page)
 	}

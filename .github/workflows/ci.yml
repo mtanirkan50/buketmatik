@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+# The Go version is the one in go.mod, so a new one is a commit of its own:
+# a patch release has already broken receivers with old kernels once.
+
 jobs:
   checks:
     name: Go, web, installer and Python 3 tests
@@ -21,8 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.x'
-          check-latest: true
+          go-version-file: go.mod
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -68,11 +70,14 @@ jobs:
         run: |
           python --version
           tests=$(sed -n 's/^PLUGIN_UNIT_TESTS := //p' Makefile)
-          test -n "$tests"
+          images=$(sed -n 's/^PLUGIN_IMAGES := //p' Makefile)
+          test -n "$tests" && test -n "$images"
           cd tools/plugin-harness
-          for t in $tests; do
-            echo "== $t"
-            python "$t"
+          for i in $images; do
+            for t in $tests; do
+              echo "== $i $t"
+              IMAGE=${i%:*} DESKTOP_WIDTH=${i#*:} python "$t"
+            done
           done
 
   artwork:
@@ -87,8 +92,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.x'
-          check-latest: true
+          go-version-file: go.mod
       - name: Check generated artwork
         run: |
           make icons ui-assets
@@ -118,8 +122,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.x'
-          check-latest: true
+          go-version-file: go.mod
       - run: make sim
       - name: Wait for the emulated service
         # Asked from inside the receiver: from the runner the service wants
@@ -149,8 +152,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.26.x'
-          check-latest: true
+          go-version-file: go.mod
       - name: Build the six packages, installer.sh and SHA256SUMS
         run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) make release
       - name: Validate packages (control, scripts, CPU, plugin files)
@@ -179,10 +181,10 @@ jobs:
           retention-days: 14
 
   install:
-    name: Install, take over Dreaminator, remove (ARM64)
+    name: Install, update, crash, remove (ARM64)
     needs: packages
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,14 +193,52 @@ jobs:
         with:
           name: release-assets
           path: dist/release
-      - name: Debian package with systemd (as on DreamOS)
-        run: sudo sh tools/ci/install-test.sh deb dist/release/buketmatik_arm64.deb
+      - name: The latest release, to update from
+        run: |
+          mkdir -p dist/before
+          for asset in buketmatik_arm64.deb buketmatik_aarch64.ipk; do
+            curl -fsSL --retry 3 -o "dist/before/$asset" "https://github.com/mtanirkan50/buketmatik/releases/latest/download/$asset"
+          done
+      - name: Debian package with systemd (as on DreamOS), updated by installer.sh
+        run: sudo sh tools/ci/install-test.sh deb dist/release/buketmatik_arm64.deb dist/before/buketmatik_arm64.deb
       - name: opkg package scripts with busybox sh, without systemd (as on OpenATV)
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src \
             debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 \
             sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends curl busybox > /dev/null &&
               ln -sf /bin/busybox /bin/sh && sh tools/ci/install-test.sh ipk dist/release/buketmatik_aarch64.ipk'
+      # OpenWrt has the opkg of older images (without libsolv) and a small
+      # busybox: ash, no update-rc.d, no setsid, a start-stop-daemon with the
+      # basic options. This opkg wants the three parts in a tar, not in an ar.
+      - name: An old opkg with busybox (OpenWrt)
+        run: |
+          for from in before release; do
+            parts=$(mktemp -d)
+            mkdir -p "dist/openwrt/$from"
+            (cd "$parts" && ar x "$OLDPWD/dist/$from/buketmatik_aarch64.ipk" && tar -czf ../parts.tar.gz ./debian-binary ./control.tar.gz ./data.tar.gz)
+            mv "$parts/../parts.tar.gz" "dist/openwrt/$from/buketmatik_aarch64.ipk"
+          done
+          docker run --rm -v "$PWD:/src:ro" -w /src \
+            openwrt/rootfs:armsr-armv8-23.05.6@sha256:38d2f7f900a1fa87654bd135bc1e0cc3073635ce4fd50247159998120b2c8a66 \
+            /bin/ash tools/ci/install-test.sh opkg dist/openwrt/release/buketmatik_aarch64.ipk dist/openwrt/before/buketmatik_aarch64.ipk
+      # The opkg OpenPLi and OpenATV build today (OpenEmbedded scarthgap).
+      - name: A current opkg (0.6.3 with libsolv)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src \
+            debian:bookworm-slim@sha256:99c0b25c46d0214d5a2091092e7908907dcaecd6a962cde0ac700acee222b6f3 sh -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates curl gcc libc6-dev make pkg-config libarchive-dev libsolv-dev >/dev/null
+              curl -fsSL -o /tmp/opkg.tar.gz https://downloads.yoctoproject.org/releases/opkg/opkg-0.6.3.tar.gz
+              echo "f3938e359646b406c40d5d442a1467c7e72357f91ab822e442697529641e06de  /tmp/opkg.tar.gz" | sha256sum -c -
+              tar -xzf /tmp/opkg.tar.gz -C /tmp
+              cd /tmp/opkg-0.6.3
+              ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --with-libsolv --disable-curl --disable-ssl-curl --disable-gpg >/dev/null
+              make -s -j4 install >/dev/null
+              ldconfig
+              mkdir -p /etc/opkg
+              printf "dest root /\narch all 1\n" >/etc/opkg/opkg.conf
+              cd /src
+              sh tools/ci/install-test.sh opkg dist/release/buketmatik_aarch64.ipk dist/before/buketmatik_aarch64.ipk'
       - name: Service log
         if: failure()
         run: sudo tail -n 100 /tmp/buketmatik.log || true

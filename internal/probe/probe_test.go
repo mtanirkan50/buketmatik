@@ -47,11 +47,15 @@ func tsSample(streams [][2]any, filler int) []byte {
 func TestProbeTS(t *testing.T) {
 	ts := tsSample([][2]any{{byte(0x1b), []byte{}}, {byte(0x0f), []byte{}}, {byte(0x06), []byte{0x6a, 0x01, 0x00}}}, 3000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.UserAgent() != "X" || r.Referer() != "http://site/" {
+			w.WriteHeader(http.StatusForbidden) // the player would send them
+			return
+		}
 		w.Header().Set("Content-Type", "video/mp2t")
 		w.Write(ts)
 	}))
 	defer srv.Close()
-	r := Probe(context.Background(), srv.URL+"/live/1.ts#User-Agent=X", Options{})
+	r := Probe(context.Background(), srv.URL+"/live/1.ts#User-Agent=X&Referer=http://site/", Options{UserAgent: "from the settings"})
 	if !r.OK || r.Format != "MPEG-TS" || r.Video != "H.264" || strings.Join(r.Audio, ",") != "AAC,AC-3" || len(r.Warnings) != 0 {
 		t.Fatalf("result = %+v", r)
 	}

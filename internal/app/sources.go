@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"buketmatik/internal/enigma"
 	"buketmatik/internal/fetch"
 	"buketmatik/internal/i18n"
 	"buketmatik/internal/playlist"
+	"buketmatik/internal/redact"
 	"buketmatik/internal/stalker"
 )
 
@@ -120,8 +120,26 @@ func (a *App) AddSource(in SourceInput) (*Source, error) {
 	cp := *s
 	cp.Stalker = nil // the portal token never leaves the receiver
 	a.mu.Unlock()
-	go a.RefreshSource(a.bg, s.ID)
+	a.load(s.ID)
 	return &cp, nil
+}
+
+// load downloads a playlist that was just added or changed, in the
+// background. Its automatic lists go to the TV right away: with them there
+// is nothing left to do by hand.
+func (a *App) load(id string) {
+	a.bgWork.Add(1)
+	go func() {
+		defer a.bgWork.Done()
+		a.refreshOrRetry(a.bg, []string{id})
+		a.mu.Lock()
+		s := a.source(id)
+		send := s != nil && s.AutoBouquets && s.UpdatedAt != nil
+		a.mu.Unlock()
+		if send {
+			a.applyIfDirty(a.bg)
+		}
+	}()
 }
 
 func applyInput(s *Source, in SourceInput) {
@@ -165,7 +183,7 @@ func (a *App) UpdateSource(id string, in SourceInput) (*Source, error) {
 	cp := *s
 	cp.Stalker = nil // the portal token never leaves the receiver
 	a.mu.Unlock()
-	go a.RefreshSource(a.bg, id)
+	a.load(id)
 	return &cp, nil
 }
 
@@ -202,7 +220,7 @@ func (a *App) DeleteSource(id string) error {
 	delete(a.index, id)
 	delete(a.stalkers, id)
 	delete(a.catalogs, id)
-	os.Remove(a.cachePath(id))
+	a.removeChannels(id)
 	os.Remove(a.uploadPath(id))
 	return a.save()
 }
@@ -269,7 +287,8 @@ func (a *App) RefreshSource(ctx context.Context, id string) error {
 	}
 	src.Refreshing = false
 	if err != nil {
-		src.Error = err.Error()
+		// The error quotes the address, and with it the login.
+		src.Error = redact.Text(err.Error())
 		a.log.Printf("playlist %q: %v", src.Name, err)
 		a.save()
 		return err
@@ -288,8 +307,8 @@ func (a *App) RefreshSource(ctx context.Context, id string) error {
 	}
 	a.setChannels(id, res.Channels)
 	a.syncAutoBouquetsLocked(id)
-	if data, err := json.Marshal(res.Channels); err == nil {
-		if err := enigma.WriteFileAtomic(a.cachePath(id), data); err != nil {
+	if data, err := json.Marshal(res.Channels); err == nil && !a.frozen.Load() {
+		if err := a.writeChannels(id, data); err != nil {
 			a.log.Printf("could not save the channels: %v", err)
 		}
 	}
@@ -376,8 +395,9 @@ type ChannelPage struct {
 }
 
 // Channels lists channels of one source (or all sources when sourceID is
-// empty), optionally narrowed to a group and a search query.
-func (a *App) Channels(sourceID, group, query string, limit int) ChannelPage {
+// empty), optionally narrowed to a group and a search query: limit of them
+// (0: all) after the first offset.
+func (a *App) Channels(sourceID, group, query string, offset, limit int) ChannelPage {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	q := strings.ToLower(strings.TrimSpace(query))
@@ -398,7 +418,9 @@ func (a *App) Channels(sourceID, group, query string, limit int) ChannelPage {
 			if q != "" && !strings.Contains(strings.ToLower(c.Name), q) {
 				continue
 			}
-			page.Total++
+			if page.Total++; page.Total <= offset {
+				continue
+			}
 			if limit <= 0 || len(page.Items) < limit {
 				page.Items = append(page.Items, ChannelView{Source: s.ID, ID: c.ID, Name: c.Name, Group: g, Logo: c.Logo})
 			}

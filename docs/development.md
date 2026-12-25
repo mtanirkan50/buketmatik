@@ -16,7 +16,7 @@ The compiler version matters on old receiver kernels. Go 1.26.0 crashed with `fu
 
 ```sh
 make dev          # local service on :8088; receiver files under ./dev
-make test         # go vet, Go tests and Node receiver-editor tests
+make test         # go vet, Go tests and Node tests
 make web-test     # isolated responsive browser regression (Chrome + npx)
 make binaries     # dist/{mipsel,armv7,aarch64}/buketmatik, static
 make packages     # the six packages in dist/
@@ -30,7 +30,7 @@ make ui-assets    # regenerate native TV artwork from ui_theme.py
 
 `make dev` uses local directories and disables OpenWebif. The web interface is plain HTML, CSS and JavaScript embedded with Go's `embed`; it has no frontend build step. Local tests can load playlists and EPG using `file:///absolute/path` URLs. The package version defaults to the Makefile's `VERSION`; override it explicitly when preparing a different build.
 
-`make web-test` builds the current service and launches an isolated headless Chrome session through `npx agent-browser@0.41.2` (downloaded on first use). It creates temporary invented sources, channels and lists, disables receiver access and nightly refresh, and removes the temporary state afterward. It checks Channels, My lists, Sources and Settings at 360, 390, 768, 1024 and 1440 CSS pixels, including long Latin/Cyrillic names, empty/missing channels, phone density, menu placement/dismissal/focus, touch target sizes, favorites, search, pointer/keyboard sorting and the floating send panel. Set `BUKETMATIK_WEB_SCREENSHOTS=/absolute/output/path` to retain rendered phone, tablet, desktop and open-menu screenshots. Normal `make test` skips the browser check; CI's fast Node tests need no browser or npm download.
+`make web-test` builds the current service and launches an isolated headless Chrome session through `npx agent-browser@0.41.2` (downloaded on first use). It creates temporary invented sources, channels and lists, disables receiver access and nightly refresh, and removes the temporary state afterward. It checks Channels, My lists, Playlists and Settings at 360, 390, 768, 1024 and 1440 CSS pixels, including long Latin/Cyrillic names, empty/missing channels, phone density, menu placement/dismissal/focus, touch target sizes, favorites, search, pointer/keyboard sorting and the floating send panel. Set `BUKETMATIK_WEB_SCREENSHOTS=/absolute/output/path` to retain rendered phone, tablet, desktop and open-menu screenshots. Normal `make test` skips the browser check; CI's fast Node tests need no browser or npm download.
 
 ## Packages
 
@@ -42,9 +42,11 @@ There is one static executable per CPU family (`CGO_ENABLED=0`, `-trimpath`, `-s
 | armv7 | `GOARCH=arm GOARM=7` | `buketmatik_armv7.ipk` | `buketmatik_armhf.deb` |
 | aarch64 | `GOARCH=arm64` | `buketmatik_aarch64.ipk` | `buketmatik_arm64.deb` |
 
-`tools/mkipk` writes both formats (ar archive of `debian-binary`, `control.tar.gz`, `data.tar.gz`) on any OS and refuses an executable that is not a static little-endian ELF of the package's CPU. The package is `enigma2-plugin-extensions-buketmatik`; `Replaces`/`Conflicts: dreaminator, buketmatik` make opkg and dpkg remove the older packages. The opkg packages say `Architecture: all`, because images name their architecture differently (`mips32el`, `cortexa15hf-neon-vfpv4`, `vuzero4k`, ...); their `postinst` compares `uname -m` with the CPU instead. They recommend ServiceApp and EPGImport. The `.deb` names its Debian architecture, adds `/lib/systemd/system/buketmatik.service` and `md5sums`, and its scripts use systemctl when systemd runs, the init script otherwise. Both keep `/etc/init.d/buketmatik`, which forwards to systemctl when the unit is in charge. All maintainer scripts exit at once when `$D` is set (offline image builds), set an explicit `PATH`, and take over a Dreaminator installation (stop and disable its service, copy `/etc/dreaminator` once). With `SOURCE_DATE_EPOCH` set, packages are reproducible.
+`tools/mkipk` writes both formats (ar archive of `debian-binary`, `control.tar.gz`, `data.tar.gz`) on any OS and refuses an executable that is not a static little-endian ELF of the package's CPU. The package is `enigma2-plugin-extensions-buketmatik`; `Replaces`/`Conflicts: dreaminator, buketmatik` make opkg and dpkg remove the older packages. The opkg packages say `Architecture: all`, because images name their architecture differently (`mips32el`, `cortexa15hf-neon-vfpv4`, `vuzero4k`, ...); their `preinst` compares `uname -m` with the CPU instead, before anything is unpacked, and looks at the kernel version and the free space. ServiceApp and EPGImport are not named as dependencies, because a feed without them would stop some versions of opkg; the service installs them after the first start (`internal/app/packages.go`). The `.deb` names its Debian architecture, adds `/lib/systemd/system/buketmatik.service` and `md5sums`, and its scripts use systemctl when systemd runs, the init script otherwise. Both keep `/etc/init.d/buketmatik`, which forwards to systemctl when the unit is in charge. All maintainer scripts exit at once when `$D` is set (offline image builds), set an explicit `PATH`, and take over a Dreaminator installation (stop and disable its service, copy `/etc/dreaminator` once). On a real removal `prerm` runs `buketmatik -cleanup`, which takes the lists, logos and guide source off the TV; on an update it does not. With `SOURCE_DATE_EPOCH` set, packages are reproducible.
 
 `make deploy HOST=... CPU=...` builds and installs the opkg package of that CPU over SSH. The simulator emulates the DM520 (MIPS); ARM packages are checked under QEMU and, for ARM64, installed on CI's ARM64 runner.
+
+An update from the web interface (`internal/selfupdate`) downloads the package next to its checksum, then a copy of the service in `/tmp` (`buketmatik -apply-update <plan>`), detached from the service, runs opkg or dpkg, waits for the new version to answer and otherwise puts the old program back. `/etc/buketmatik/update.json` tells the web interface how it went.
 
 `installer.sh` is the one-line installer. `tools/installertest` runs it against fake receivers (fake `uname`, `opkg`, `dpkg`, `curl`, `wget` in a private `PATH`) under every POSIX shell found; `tools/mkipk`'s tests run the maintainer scripts and the init script the same way.
 
@@ -58,7 +60,7 @@ make sim-stop     # stop the container
 make sim-reset    # remove simulator state and volumes
 ```
 
-- `http://localhost:8088`: the tablet interface.
+- `http://localhost:8088`: the web interface.
 - `http://localhost:8090`: a simulated TV with bouquets, infobar, HLS/MPEG-TS playback proxy, bouquet format validation, EPGImport and logs.
 - `dist/plugin-preview.html`: plugin screen previews generated by the harness.
 
@@ -66,23 +68,28 @@ The simulator unpacks the **same `.ipk`**, then runs its MIPS executable through
 
 Add a Stalker source at `http://127.0.0.1/stalker_portal/c/` with a MAC beginning `00:1A:79` for the demo portal. The catalog integration harness uses a separate demo category with 60 movies, metadata, posters and server search. The archive fixture is at `http://127.0.0.1/archive/playlist.m3u` and models sliding HLS and finite VOD recordings. The local `dev/` directory is mounted as `/media/dev`, so fixtures can use `file:///media/dev/demo.m3u`.
 
-The plugin harness replaces Enigma2 modules with stubs, exercises remote actions, stale callbacks, source isolation, all three Stalker series modes, fresh playback links and return navigation. It runs on Python 2.7 and Python 3. It cannot certify the receiver's actual player, GUI, Linux 3.4 kernel, codec support, HDMI audio, physical remote or installed EPGImport version. Track those checks separately in the roadmap.
+The plugin harness replaces Enigma2 modules with stubs, exercises remote actions, stale callbacks, source isolation, all three Stalker series modes, fresh playback links and return navigation. It runs on Python 2.7 and Python 3, against stand-ins for OE images, VTi and DreamOS at HD, Full HD and 4K skin sizes. It cannot certify the receiver's actual player, GUI, Linux 3.4 kernel, codec support, HDMI audio, physical remote or installed EPGImport version. Track those checks separately in the roadmap.
 
 ## Architecture
 
 ```text
-Tablet / computer browser              TV / remote
+Phone / tablet / computer              TV / remote
           | HTTP :8088                      | Enigma2 plugin
           v                                 v
-Dreambox: /usr/bin/buketmatik (Go service + embedded web interface)
+Receiver: /usr/bin/buketmatik (Go service + embedded web interface)
   |-- M3U / Xtream / Stalker -> source caches and selected lists
   |-- native catalog API -> Python plugin -> Enigma2 MoviePlayer
   |-- bouquets -> /etc/enigma2 -> reload: OpenWebif /api, WebInterface /web,
-  |                                  or the plugin's watcher (eDVBDB)
+  |                                  or the plugin (eDVBDB)
+  |-- things only Enigma2 can do -> the plugin asks POST /api/plugin/poll
   |-- XMLTV -> filtered EPG + compact guide indexes -> EPGImport
   |-- provider artwork -> picons / native ePicLoad poster decoding
   `-- optional TMDB -> metadata and pre-shaded backdrops
 ```
+
+The plugin's question every few seconds (`plugin/BuketMatik/link.py`, `internal/app/plugin.go`) carries what the plugin knows (image, model, screen, player, EPGImport, picon folders) and the results of the last commands; the answer carries new ones: reload the lists, zap or play, restart the interface, import the guide, show all bouquets. The plugin names the commands it knows, so service and plugin of different versions get along. Without a web interface on the image everything still works, and nothing needs OpenWebif's password.
+
+The service asks for the password in the web interface with a login page and a signed cookie, and accepts HTTP Basic for programs. Requests from the receiver itself (plugin, EPGImport, player) need none, except for everything under `/api/system`. Requests that change something must come from the page itself (Origin/Referer), and only for addresses of the receiver (Host), which keeps other websites out.
 
 Managed IPTV service references use stable SID/TSID values derived from the source and channel, with ONID `1DE`, so EPGImport can map programmes to them. Synchronization writes `userbouquet.buketmatik_*` files and retains unrelated bouquet index entries. The separate receiver editor changes an external bouquet only when explicitly saved.
 
@@ -93,16 +100,20 @@ Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`
 | Path | Responsibility |
 | --- | --- |
 | `cmd/buketmatik` | Service entry point and flags |
-| `internal/app` | State, sources, lists, catalog, library, EPG and overnight updates |
+| `internal/app` | State, sources, lists, catalog, library, EPG and overnight updates; `plugin.go` (talk with the TV plugin), `schedule.go` (what happens by itself), `backup.go`, `packages.go` (helper plugins), `update.go`, `system.go`, `guide_match.go`, `storage.go` (small flash) |
 | `internal/playlist` | M3U parsing, archive URLs and Xtream live TV |
 | `internal/stalker` | Portal client; `stalkertest` provides fixtures and the demo portal |
 | `internal/tmdb` | Matching, API client and metadata caches |
 | `internal/epg` | Streaming XMLTV filter and compact programme indexes |
 | `internal/probe` | HTTP/HLS stream checks and MPEG-TS codec detection |
 | `internal/picon` | Logo conversion and receiver picon directory selection |
-| `internal/enigma` | Bouquets, OpenWebif and EPGImport files |
-| `internal/server` | HTTP/JSON API and QR code |
-| `web/static` | Tablet interface and application icons |
+| `internal/enigma` | Bouquets, lamedb, OpenWebif, the classic WebInterface and EPGImport files |
+| `internal/box` | Receiver model, image, CPU, memory, disks and clock |
+| `internal/selfupdate` | Looking for, downloading and installing a new release |
+| `internal/logbuf`, `internal/redact` | Log in RAM and on disk; removing logins from log and diagnostics |
+| `internal/i18n` | Texts of the service in Turkish and German |
+| `internal/server` | HTTP/JSON API, login and QR code |
+| `web/static` | Web interface (`app.js` and one module per page) and application icons |
 | `plugin/BuketMatik` | Native Enigma2 plugin, `ui_epgkey` / `ui_bouquet` bouquet integration and TV artwork |
 | `plugin/BuketMatikEPG` | Separate EPG event-information/hotkey plugin entry |
 | `tools/genicons`, `tools/genui` | Application and TV artwork generators |
@@ -111,7 +122,7 @@ Stalker bouquet URLs point to `http://127.0.0.1:8088/stalker/<source>/<channel>`
 | `sim`, `tools/fakebox`, `tools/plugin-harness` | Virtual receiver and Python test harness |
 | `docs` | User guides and engineering plans/specifications |
 
-The TV plugin separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (daily guide), `ui_search`, `ui_widgets`, `ui_images`, `ui_models` (focus/paging without Enigma2) and `ui_theme`. Geist fonts are bundled under the [SIL Open Font License](../plugin/BuketMatik/fonts/OFL.txt). HD/FHD assets live in `ui/hd` and `ui/fhd`.
+The TV plugin talks to the service in `link` (questions, commands), `receiver` (what it does inside Enigma2) and `daemon` (starting the service). It separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (daily guide), `ui_search`, `ui_widgets`, `ui_images`, `ui_models` (focus/paging without Enigma2) and `ui_theme`. Geist fonts are bundled under the [SIL Open Font License](../plugin/BuketMatik/fonts/OFL.txt). HD/FHD assets live in `ui/hd` and `ui/fhd`.
 
 ## Receiver files
 
@@ -120,7 +131,8 @@ The TV plugin separates `ui_shell` (catalog), `ui_detail` (cards), `ui_guide` (d
 | `/usr/bin/buketmatik` | Service executable |
 | `/etc/init.d/buketmatik` | Boot/service control (forwards to systemctl on DreamOS) |
 | `/lib/systemd/system/buketmatik.service` | Service unit (DreamOS `.deb` only) |
-| `/etc/buketmatik/` | Settings, source caches, uploads, filtered EPG and guide indexes |
+| `/etc/buketmatik/` | Settings, source caches, uploads, filtered EPG and guide indexes; `web-password`, `port`, `config.xml`, `update.json`. When the flash is small (under 512 MB) and a disk or stick is connected, the guide files are in its `buketmatik/` folder |
+| `/etc/enigma2/buketmatik-backup.zip` | Copy of settings and lists for the image's own backup |
 | `/etc/buketmatik/library.json` | Movie/series favorites and recents |
 | `/etc/buketmatik/receiver-undo/` | Receiver bouquet recovery snapshots |
 | `/usr/lib/enigma2/python/Plugins/Extensions/BuketMatik/` | Enigma2 plugin |
@@ -142,7 +154,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 - deterministic artwork regeneration on ARM64 (vector curve coverage can round a few alpha values differently on AMD64, so update artwork on an ARM64 host);
 - the Docker MIPS simulator with the Python 2.7/3 API integration;
 - `make release`, `tools/check_packages.py`, `dpkg-deb` on all six packages and QEMU start of the three executables (MIPS32 4Kc without FPU, Cortex-A9, ARM64), uploaded as the `release-assets` artifact;
-- on an ARM64 runner: install, Dreaminator takeover, restart and removal of the `.deb` with dpkg and systemd, and of the `.ipk` scripts in a container with busybox `sh` and no systemd (`tools/ci/install-test.sh`).
+- on an ARM64 runner (`tools/ci/install-test.sh`): install over Dreaminator and over an older BuketMatik, crash, restart, self-update, and removal — of the `.deb` with dpkg and systemd, of the `.ipk` with OpenWrt's opkg and busybox, with opkg 0.6.3 (newer images), and by hand in a container without systemd.
 
 These checks do not replace receiver and player testing.
 

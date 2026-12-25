@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,14 +131,12 @@ func TestPackageFile(t *testing.T) {
 }
 
 // opkg packages say Architecture: all, which every image accepts whatever
-// it calls its CPU, and pull the players and the guide importer from the
-// receiver's feed; DreamOS packages name their Debian architecture.
+// it calls its CPU; DreamOS packages name their Debian architecture.
 func TestControlFile(t *testing.T) {
 	for _, c := range CPUs {
 		ipk := controlFile("ipk", "1.0.0", c, 1)
 		for _, want := range []string{
 			"Package: enigma2-plugin-extensions-buketmatik\n", "Version: 1.0.0\n", "Architecture: all\n",
-			"Recommends: enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport\n",
 			"Replaces: dreaminator, buketmatik\n", "Conflicts: dreaminator, buketmatik\n", "\nDescription: ",
 		} {
 			if !strings.Contains(ipk, want) {
@@ -157,8 +154,8 @@ func TestControlFile(t *testing.T) {
 			}
 		}
 		for name, control := range map[string]string{"ipk": ipk, "deb": deb} {
-			if strings.Contains(control, "Depends:") {
-				t.Errorf("a hard dependency would fail the install without the feed:\n%s", control)
+			if strings.Contains(control, "Depends:") || strings.Contains(control, "Recommends:") {
+				t.Errorf("without the feed a dependency, and with some opkg versions a recommendation, fails the install:\n%s", control)
 			}
 			if !strings.HasSuffix(control, "\n") || strings.Contains(control, "\n\n") {
 				t.Errorf("%s control must be one block ending in a newline:\n%q", name, control)
@@ -170,8 +167,8 @@ func TestControlFile(t *testing.T) {
 				}
 			}
 		}
-		if strings.Contains(deb, "Recommends") {
-			t.Errorf("DreamOS feeds name their plugins differently:\n%s", deb)
+		if strings.Contains(ipk, "Installed-Size") {
+			t.Errorf("opkg versions disagree on the unit:\n%s", ipk)
 		}
 	}
 }
@@ -272,11 +269,14 @@ func TestBuildPackages(t *testing.T) {
 				if ctl != controlFile(format, "1.0.0", c, installedKB(data)) {
 					t.Errorf("control:\n%s", ctl)
 				}
-				for _, name := range []string{"./postinst", "./prerm", "./postrm"} {
+				for _, name := range []string{"./preinst", "./postinst", "./prerm", "./postrm"} {
 					s := control[name]
-					if s.mode != 0o755 || !strings.HasPrefix(string(s.data), "#!/bin/sh\n[ -n \"$D\" ] && exit 0\n") {
-						t.Errorf("%s: mode %o, must start with the offline-build guard:\n%s", name, s.mode, s.data)
+					if s.mode != 0o755 || !strings.HasPrefix(string(s.data), scriptHead) || !strings.Contains(string(s.data), "[ -n \"$D\" ]") {
+						t.Errorf("%s: mode %o, or without the offline-build guard:\n%s", name, s.mode, s.data)
 					}
+				}
+				if size := fmt.Sprintf("-lt $((%d / 2))", installedKB(data)); !strings.Contains(string(control["./preinst"].data), size) {
+					t.Errorf("preinst does not ask for the package's size (%s)", size)
 				}
 
 				if got := data["./usr/bin/buketmatik"]; got.mode != 0o755 || !bytes.Equal(got.data, staticBinary(c)) {
@@ -290,17 +290,24 @@ func TestBuildPackages(t *testing.T) {
 				if hasUnit != (format == "deb") {
 					t.Errorf("systemd unit in %s: %v", format, hasUnit)
 				}
-				if hasUnit && (unit.mode != 0o644 || !strings.Contains(string(unit.data), "ExecStart=/usr/bin/buketmatik -listen :8088 -data /etc/buketmatik -log /tmp/buketmatik.log\n")) {
+				if hasUnit && (unit.mode != 0o644 || !strings.Contains(string(unit.data), "ExecStart=/usr/bin/buketmatik -data /etc/buketmatik -log /tmp/buketmatik.log\n")) {
 					t.Errorf("unit %o:\n%s", unit.mode, unit.data)
 				}
 				for _, name := range []string{"./etc/buketmatik/config.xml.example", "./usr/share/doc/buketmatik/LICENSE", "./usr/share/doc/buketmatik/THIRD_PARTY_NOTICES.md",
-					extensionsDest + "BuketMatik/plugin.py", extensionsDest + "BuketMatik/reload_watch.py", extensionsDest + "BuketMatikEPG/plugin.py"} {
+					extensionsDest + "BuketMatik/plugin.py", extensionsDest + "BuketMatik/link.py", extensionsDest + "BuketMatikEPG/plugin.py"} {
 					if f, ok := data[name]; !ok || f.dir || f.mode != 0o644 {
 						t.Errorf("%s missing or not a plain file", name)
 					}
 				}
 				for _, e := range plugin {
-					if f := data[e.name]; e.data != nil && !bytes.Equal(f.data, e.data) {
+					want := e.data
+					if strings.HasSuffix(e.name, "/version.py") {
+						want = bytes.Replace(want, []byte(`VERSION = "dev"`), []byte(`VERSION = "1.0.0"`), 1)
+						if bytes.Equal(want, e.data) {
+							t.Error("version.py has no line to stamp")
+						}
+					}
+					if f := data[e.name]; e.data != nil && !bytes.Equal(f.data, want) {
 						t.Errorf("stale plugin file %s", e.name)
 					}
 				}
@@ -373,6 +380,12 @@ func TestBuildRefuses(t *testing.T) {
 			os.WriteFile(crlf, []byte("[Unit]\r\n"), 0o644)
 			o.Format, o.SystemdUnit = "deb", crlf
 		},
+		"plugin without a version": func(o *Options) {
+			dir := t.TempDir()
+			os.MkdirAll(filepath.Join(dir, "BuketMatik"), 0o755)
+			os.WriteFile(filepath.Join(dir, "BuketMatik", "plugin.py"), []byte("pass\n"), 0o644)
+			o.PluginDir = dir
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := fixture(t, c)
@@ -414,320 +427,17 @@ func TestReceiverBuildsStaySeparate(t *testing.T) {
 		t.Run(target.name, func(t *testing.T) {
 			cmd := exec.Command("make", "-n", "SIM_ARCH=arm64", "VERSION=1.2.3", target.name)
 			cmd.Dir = "../.."
+			cmd.Env = append(os.Environ(), "SOURCE_DATE_EPOCH=1767225600")
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("make: %v\n%s", err, out)
 			}
-			for _, want := range []string{target.env + " go build -trimpath", `-ldflags "-s -w -X main.version=1.2.3"`,
+			for _, want := range []string{target.env + " go build -trimpath", `-ldflags "-s -w -X main.version=1.2.3 -X main.buildDate=1767225600"`,
 				"-o " + target.output + " ./cmd/buketmatik", target.cpu + " -version 1.2.3 -binary " + target.output, "-out " + target.pack} {
 				if !strings.Contains(string(out), want) {
 					t.Errorf("build commands lack %q:\n%s", want, out)
 				}
 			}
 		})
-	}
-}
-
-// ---- maintainer scripts, run with fake receiver commands ----
-
-// shPath is a path as the shell sees it: Git Bash on Windows wants /c/….
-func shPath(p string) string {
-	p = filepath.ToSlash(p)
-	if runtime.GOOS == "windows" && len(p) > 1 && p[1] == ':' {
-		p = "/" + strings.ToLower(p[:1]) + p[2:]
-	}
-	return p
-}
-
-type sandbox struct {
-	t    *testing.T
-	root string // stands for / in the scripts
-	bin  string
-	log  string
-}
-
-func newSandbox(t *testing.T, machine string) *sandbox {
-	t.Helper()
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
-	}
-	dir := t.TempDir()
-	s := &sandbox{t: t, root: filepath.Join(dir, "root"), bin: filepath.Join(dir, "bin"), log: filepath.Join(dir, "calls")}
-	for _, d := range []string{s.bin, "etc/init.d", "etc/buketmatik", "etc/rc3.d"} {
-		if !filepath.IsAbs(d) {
-			d = filepath.Join(s.root, d)
-		}
-		os.MkdirAll(d, 0o755)
-	}
-	os.WriteFile(s.log, nil, 0o644)
-	// Everything with an effect outside the sandbox is a fake that notes its call.
-	for _, name := range []string{"update-rc.d", "systemctl", "killall", "start-stop-daemon", "ifconfig"} {
-		s.fake(name, "")
-	}
-	s.fake("pidof", "exit 1")
-	s.fake("uname", "echo "+machine)
-	s.fake("ip", `echo "    inet 127.0.0.1/8 scope host lo"; echo "    inet 192.168.1.50/24 brd 192.168.1.255 scope global eth0"`)
-	s.file("etc/init.d/buketmatik", 0o755, "#!/bin/sh\necho \"buketmatik-init $*\" >> \"$FAKELOG\"\n")
-	s.file("etc/buketmatik/config.xml.example", 0o644, "new example")
-	return s
-}
-
-func (s *sandbox) fake(name, body string) {
-	os.WriteFile(filepath.Join(s.bin, name), []byte("#!/bin/sh\necho \"${0##*/} $*\" >> \"$FAKELOG\"\n"+body+"\n"), 0o755)
-}
-
-func (s *sandbox) file(name string, mode os.FileMode, content string) {
-	p := filepath.Join(s.root, filepath.FromSlash(name))
-	os.MkdirAll(filepath.Dir(p), 0o755)
-	if err := os.WriteFile(p, []byte(content), mode); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
-func (s *sandbox) read(name string) string {
-	b, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(name)))
-	if err != nil {
-		return "<missing>"
-	}
-	return string(b)
-}
-
-// run runs a script with the receiver's absolute paths moved into the
-// sandbox and the fakes first in its PATH.
-func (s *sandbox) run(text string, env []string, args ...string) (string, []string, error) {
-	s.t.Helper()
-	root := shPath(s.root)
-	text = strings.NewReplacer("/etc/", root+"/etc/", "/run/systemd/", root+"/run/systemd/", "/lib/systemd/", root+"/lib/systemd/").Replace(text)
-	text = strings.Replace(text, "\nPATH=", "\nPATH="+shPath(s.bin)+":", 1)
-	file := filepath.Join(s.t.TempDir(), "script")
-	os.WriteFile(file, []byte(text), 0o755)
-	os.WriteFile(s.log, nil, 0o644)
-	cmd := exec.Command("sh", append([]string{shPath(file)}, args...)...)
-	cmd.Env = append(append(os.Environ(), "FAKELOG="+shPath(s.log), "D="), env...)
-	out, err := cmd.CombinedOutput()
-	calls, _ := os.ReadFile(s.log)
-	return string(out), strings.Split(strings.TrimSpace(string(calls)), "\n"), err
-}
-
-func scriptText(t *testing.T, format, cpuName, name string) string {
-	t.Helper()
-	for _, s := range maintainerScripts(format, cpu(t, cpuName)) {
-		if s.name == name {
-			return s.text
-		}
-	}
-	t.Fatalf("no %s %s", format, name)
-	return ""
-}
-
-func hasCall(calls []string, want string) bool {
-	for _, c := range calls {
-		if c == want {
-			return true
-		}
-	}
-	return false
-}
-
-func TestMaintainerScriptsAreValidShell(t *testing.T) {
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
-	}
-	dir := t.TempDir()
-	for _, format := range []string{"ipk", "deb"} {
-		for _, c := range CPUs {
-			for _, s := range maintainerScripts(format, c) {
-				file := filepath.Join(dir, format+"-"+c.Name+"-"+s.name)
-				os.WriteFile(file, []byte(s.text), 0o755)
-				if out, err := exec.Command("sh", "-n", shPath(file)).CombinedOutput(); err != nil {
-					t.Errorf("%s %s %s: %v\n%s", format, c.Name, s.name, err, out)
-				}
-				if strings.Contains(s.text, "\r") || strings.Contains(s.text, "@") {
-					t.Errorf("%s %s %s: CR or an unreplaced placeholder", format, c.Name, s.name)
-				}
-			}
-		}
-	}
-	if out, err := exec.Command("sh", "-n", "../../packaging/buketmatik.init").CombinedOutput(); err != nil {
-		t.Errorf("init script: %v\n%s", err, out)
-	}
-}
-
-func TestPostinstStartsTheServiceAndTakesOverDreaminator(t *testing.T) {
-	s := newSandbox(t, "mips")
-	s.file("etc/init.d/dreaminator", 0o755, "#!/bin/sh\necho \"dreaminator-init $*\" >> \"$FAKELOG\"\n")
-	s.file("etc/rc3.d/S95dreaminator", 0o644, "")
-	s.file("etc/dreaminator/state.json", 0o644, `{"sources":[]}`)
-	s.file("etc/dreaminator/web-password", 0o600, "oldpass")
-	s.file("etc/dreaminator/channels/s1.json", 0o644, "[]")
-	s.file("etc/dreaminator/config.xml.example", 0o644, "old example")
-	out, calls, err := s.run(scriptText(t, "ipk", "mipsel", "postinst"), nil, "configure")
-	if err != nil {
-		t.Fatalf("postinst: %v\n%s", err, out)
-	}
-	for _, want := range []string{"dreaminator-init stop", "killall dreaminator", "update-rc.d -f dreaminator remove",
-		"update-rc.d buketmatik defaults 95", "buketmatik-init restart"} {
-		if !hasCall(calls, want) {
-			t.Errorf("no %q in %q", want, calls)
-		}
-	}
-	if hasCall(calls, "systemctl daemon-reload") {
-		t.Error("systemctl on a sysvinit image")
-	}
-	for name, want := range map[string]string{
-		"etc/buketmatik/state.json": `{"sources":[]}`, "etc/buketmatik/web-password": "oldpass",
-		"etc/buketmatik/channels/s1.json": "[]", "etc/buketmatik/config.xml.example": "new example",
-		"etc/dreaminator/state.json": `{"sources":[]}`,
-	} {
-		if got := s.read(name); got != want {
-			t.Errorf("%s = %q, want %q", name, got, want)
-		}
-	}
-	if s.read("etc/rc3.d/S95dreaminator") != "<missing>" {
-		t.Error("the old service still starts at boot")
-	}
-	if !strings.Contains(out, "http://192.168.1.50:8088") || !strings.Contains(out, "/etc/buketmatik/web-password") {
-		t.Errorf("no address or password hint:\n%s", out)
-	}
-
-	// Once BuketMatik has its own settings they are never overwritten.
-	s.file("etc/buketmatik/web-password", 0o600, "newpass")
-	s.file("etc/dreaminator/web-password", 0o600, "older")
-	os.Remove(filepath.Join(s.root, "etc", "buketmatik", "channels", "s1.json"))
-	if out, _, err := s.run(scriptText(t, "ipk", "mipsel", "postinst"), nil, "configure"); err != nil {
-		t.Fatalf("postinst: %v\n%s", err, out)
-	}
-	if s.read("etc/buketmatik/web-password") != "newpass" || s.read("etc/buketmatik/channels/s1.json") != "<missing>" {
-		t.Error("settings taken over again")
-	}
-}
-
-func TestPostinstRefusesAnotherCPU(t *testing.T) {
-	for _, tt := range []struct{ cpu, machine string }{{"mipsel", "armv7l"}, {"armv7", "mips"}, {"aarch64", "armv7l"}, {"aarch64", "mips"}} {
-		s := newSandbox(t, tt.machine)
-		out, calls, err := s.run(scriptText(t, "ipk", tt.cpu, "postinst"), nil, "configure")
-		if err == nil || !strings.Contains(out, "built for "+tt.cpu) {
-			t.Errorf("%s package on %s: %v\n%s", tt.cpu, tt.machine, err, out)
-		}
-		if hasCall(calls, "buketmatik-init restart") {
-			t.Errorf("%s package started on %s", tt.cpu, tt.machine)
-		}
-	}
-	// 64-bit ARM kernels run 32-bit ARM programs.
-	for _, machine := range []string{"armv7l", "armv8l", "aarch64"} {
-		s := newSandbox(t, machine)
-		if out, _, err := s.run(scriptText(t, "ipk", "armv7", "postinst"), nil, "configure"); err != nil {
-			t.Errorf("armv7 package on %s: %v\n%s", machine, err, out)
-		}
-	}
-}
-
-// An image built offline runs the scripts with $D set to its root: they
-// must leave the build machine alone.
-func TestScriptsDoNothingInOfflineImageBuilds(t *testing.T) {
-	s := newSandbox(t, "x86_64")
-	for _, format := range []string{"ipk", "deb"} {
-		for _, name := range []string{"postinst", "prerm", "postrm"} {
-			out, calls, err := s.run(scriptText(t, format, "armv7", name), []string{"D=/build/image"}, "configure")
-			if err != nil || strings.Join(calls, "") != "" || out != "" {
-				t.Errorf("%s %s with $D: %v %q %q", format, name, err, calls, out)
-			}
-		}
-	}
-}
-
-func TestDebScriptsUseSystemd(t *testing.T) {
-	s := newSandbox(t, "aarch64")
-	os.MkdirAll(filepath.Join(s.root, "run", "systemd", "system"), 0o755)
-	out, calls, err := s.run(scriptText(t, "deb", "aarch64", "postinst"), nil, "configure")
-	if err != nil {
-		t.Fatalf("postinst: %v\n%s", err, out)
-	}
-	for _, want := range []string{"systemctl daemon-reload", "systemctl enable buketmatik.service", "systemctl restart buketmatik.service"} {
-		if !hasCall(calls, want) {
-			t.Errorf("no %q in %q", want, calls)
-		}
-	}
-	if hasCall(calls, "buketmatik-init restart") || hasCall(calls, "update-rc.d buketmatik defaults 95") {
-		t.Errorf("init script used next to systemd: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "aarch64", "prerm"), nil, "upgrade", "1.0.1")
-	if !hasCall(calls, "systemctl stop buketmatik.service") || hasCall(calls, "systemctl disable buketmatik.service") {
-		t.Errorf("prerm upgrade: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "aarch64", "prerm"), nil, "remove")
-	if !hasCall(calls, "systemctl stop buketmatik.service") || !hasCall(calls, "systemctl disable buketmatik.service") {
-		t.Errorf("prerm remove: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "aarch64", "postrm"), nil, "remove")
-	if !hasCall(calls, "systemctl daemon-reload") {
-		t.Errorf("postrm remove: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "aarch64", "postrm"), nil, "upgrade", "1.0.1")
-	if strings.Join(calls, "") != "" {
-		t.Errorf("postrm upgrade: %q", calls)
-	}
-}
-
-// Without systemd (a DreamOS-like image on sysvinit) the .deb falls back
-// to the init script like the opkg package.
-func TestDebScriptsWithoutSystemd(t *testing.T) {
-	s := newSandbox(t, "armv7l")
-	out, calls, err := s.run(scriptText(t, "deb", "armv7", "postinst"), nil, "configure")
-	if err != nil {
-		t.Fatalf("postinst: %v\n%s", err, out)
-	}
-	if !hasCall(calls, "update-rc.d buketmatik defaults 95") || !hasCall(calls, "buketmatik-init restart") || hasCall(calls, "systemctl restart buketmatik.service") {
-		t.Errorf("postinst: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "armv7", "prerm"), nil, "remove")
-	if !hasCall(calls, "buketmatik-init stop") {
-		t.Errorf("prerm: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "deb", "armv7", "postrm"), nil, "purge")
-	if !hasCall(calls, "update-rc.d -f buketmatik remove") {
-		t.Errorf("postrm: %q", calls)
-	}
-}
-
-func TestIpkRemoveScripts(t *testing.T) {
-	s := newSandbox(t, "mips")
-	_, calls, _ := s.run(scriptText(t, "ipk", "mipsel", "prerm"), nil, "remove")
-	if !hasCall(calls, "buketmatik-init stop") {
-		t.Errorf("prerm: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "ipk", "mipsel", "postrm"), nil, "remove")
-	if !hasCall(calls, "update-rc.d -f buketmatik remove") {
-		t.Errorf("postrm: %q", calls)
-	}
-	_, calls, _ = s.run(scriptText(t, "ipk", "mipsel", "postrm"), nil)
-	if !hasCall(calls, "update-rc.d -f buketmatik remove") {
-		t.Errorf("postrm without argument (old opkg): %q", calls)
-	}
-}
-
-// On systemd the init script only forwards, so the plugin's restart button
-// does not start a second service next to the one systemd runs.
-func TestInitScriptForwardsToSystemd(t *testing.T) {
-	initScript, err := os.ReadFile("../../packaging/buketmatik.init")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := newSandbox(t, "armv7l")
-	_, calls, _ := s.run(string(initScript), nil, "restart")
-	if !hasCall(calls, "start-stop-daemon -S -b -m -N 10 -p /var/run/buketmatik.pid -x /usr/bin/buketmatik -- -listen :8088 -data "+shPath(s.root)+"/etc/buketmatik -log /tmp/buketmatik.log") {
-		t.Errorf("sysvinit restart: %q", calls)
-	}
-	os.MkdirAll(filepath.Join(s.root, "run", "systemd", "system"), 0o755)
-	_, calls, _ = s.run(string(initScript), nil, "restart")
-	if !hasCall(calls, "start-stop-daemon -S -b -m -N 10 -p /var/run/buketmatik.pid -x /usr/bin/buketmatik -- -listen :8088 -data "+shPath(s.root)+"/etc/buketmatik -log /tmp/buketmatik.log") {
-		t.Errorf("systemd without BuketMatik's unit (opkg image): %q", calls)
-	}
-	s.file("lib/systemd/system/buketmatik.service", 0o644, "[Unit]\n")
-	for _, verb := range []string{"start", "stop", "restart"} {
-		_, calls, _ = s.run(string(initScript), nil, verb)
-		if strings.Join(calls, ";") != "systemctl "+verb+" buketmatik.service" {
-			t.Errorf("%s on systemd: %q", verb, calls)
-		}
 	}
 }

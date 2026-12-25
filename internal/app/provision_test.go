@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -181,7 +182,7 @@ func TestProvisionRemovesDroppedAndDisabledSuppliers(t *testing.T) {
 		}
 	}
 	a.mu.Unlock()
-	if _, err := a.CreateBouquet("Mine", []ChannelRef{{Source: bID, ID: a.Channels(bID, "", "", 0).Items[0].ID}}); err != nil {
+	if _, err := a.CreateBouquet("Mine", []ChannelRef{{Source: bID, ID: a.Channels(bID, "", "", 0, 0).Items[0].ID}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -308,7 +309,8 @@ func TestWatchProvisionSendsBouquetsToTheTV(t *testing.T) {
 	}
 }
 
-// The template shipped in the package must stay a valid, working config.
+// The template shipped in the package must stay a valid, working config that
+// names every element there is and changes no setting by being copied.
 func TestConfigExampleIsValid(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "packaging", "config.xml.example"))
 	if err != nil {
@@ -327,8 +329,19 @@ func TestConfigExampleIsValid(t *testing.T) {
 		}
 	}
 	a, _ := provisionApp(t)
+	before := a.settings()
 	if _, err := a.Provision(data); err != nil {
 		t.Fatal(err)
+	}
+	if after := a.settings(); after != before {
+		t.Errorf("the template changes the defaults:\n%+v\n%+v", before, after)
+	}
+	for _, of := range []reflect.Type{reflect.TypeFor[ProvisionConfig](), reflect.TypeFor[ProvisionSupplier]()} {
+		for i := range of.NumField() {
+			if name, _, _ := strings.Cut(of.Field(i).Tag.Get("xml"), ","); !strings.Contains(string(data), "<"+name+">") {
+				t.Errorf("the template does not show <%s>", name)
+			}
+		}
 	}
 }
 

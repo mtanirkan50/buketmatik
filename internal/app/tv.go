@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -64,7 +65,8 @@ func (a *App) Apply(ctx context.Context) error {
 	} else {
 		a.st.LastApplyError = ""
 		a.st.LastApply = &now
-		a.writtenType = player
+		a.st.WrittenType, a.st.WrittenPort = player, a.cfg.Port
+		a.st.BouquetFormat = enigma.BouquetFormat
 		if a.seq == seq {
 			a.st.Dirty = false
 		}
@@ -81,39 +83,6 @@ func (a *App) Apply(ctx context.Context) error {
 		}()
 	}
 	return err
-}
-
-func (a *App) Zap(ctx context.Context, sourceID, channelID string) error {
-	a.mu.Lock()
-	ch := a.channel(sourceID, channelID)
-	s := a.st.Settings
-	var svc enigma.Service
-	if ch != nil {
-		svc = enigma.Service{Key: sourceID + "/" + channelID, URL: ch.URL, Name: ch.Name}
-	}
-	a.mu.Unlock()
-	if ch == nil {
-		return ErrNotFound
-	}
-	return a.webif(s).Zap(ctx, enigma.ServiceRef(a.playerType(s), svc))
-}
-
-type BoxView struct {
-	OK      bool   `json:"ok"`
-	Standby bool   `json:"standby"`
-	Current string `json:"current,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-func (a *App) Box(ctx context.Context) BoxView {
-	a.mu.Lock()
-	s := a.st.Settings
-	a.mu.Unlock()
-	st, err := a.webif(s).Status(ctx)
-	if err != nil {
-		return BoxView{Error: err.Error()}
-	}
-	return BoxView{OK: true, Standby: st.Standby, Current: st.Current}
 }
 
 // ---- EPG ----
@@ -164,6 +133,10 @@ func (a *App) epgJobs() (jobs []epgJob, keys map[string][]string) {
 				TvgID: ch.TvgID,
 				Names: []string{ch.Name, ch.TvgName},
 				Shift: time.Duration(ch.TvgShift * float64(time.Hour)),
+			}
+			byHand := a.st.GuideMatches[r.key()]
+			if byHand != "" {
+				want.TvgID, want.Names = byHand, nil // chosen in the web interface
 			}
 			keys[want.Ref] = append(keys[want.Ref], r.key())
 			if src.Type == "stalker" && src.EPGURL == "" {
@@ -223,7 +196,21 @@ func jobsSig(jobs []epgJob) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (a *App) EPGPath() string { return filepath.Join(a.cfg.DataDir, "epg.xml") }
+func (a *App) EPGPath() string { return a.cacheFile("epg.xml") }
+
+// guideAddress is how EPGImport gets the guide: as a file, which it reads
+// straight from the disk. Over http it would hold the whole guide in memory
+// and a second copy in /tmp.
+func (a *App) guideAddress() string {
+	if a.cfg.PublicURL != "" {
+		return a.cfg.PublicURL + "/epg.xml"
+	}
+	path := a.EPGPath()
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return filepath.ToSlash(path)
+}
 
 // RebuildEPG downloads the guides of all sources in use, keeps only our
 // channels and publishes the result to EPGImport. Unless forced it is skipped
@@ -240,8 +227,9 @@ func (a *App) RebuildEPG(ctx context.Context, force bool) error {
 
 	a.mu.Lock()
 	jobs, keys := a.epgJobs()
-	sig := jobsSig(jobs)
 	s := a.st.Settings
+	// The guide names the channels as the lists do, player included.
+	sig := fmt.Sprintf("%s-%d-%d", jobsSig(jobs), s.EPGDays, a.playerType(s))
 	e := a.st.EPG
 	if !force && e.Error == "" && e.Sig == sig && e.UpdatedAt != nil && time.Since(*e.UpdatedAt) < 20*time.Hour {
 		a.mu.Unlock()
@@ -283,12 +271,19 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 	status.Wanted = len(wanted)
 
 	path := a.EPGPath()
+	if err := checkRoom(filepath.Dir(path), 1<<20); err != nil {
+		return status, err
+	}
 	f, err := os.Create(path + ".tmp")
 	if err != nil {
 		return status, err
 	}
-	bw := bufio.NewWriterSize(f, 256<<10)
+	defer os.Remove(path + ".tmp") // gone already when all went well
+	sum := sha1.New()
+	bw := bufio.NewWriterSize(io.MultiWriter(newRoomWriter(f, filepath.Dir(path)), sum), 256<<10)
 	bw.WriteString(epg.Header)
+	until := now.Add(time.Duration(max(s.EPGDays, 1)) * 24 * time.Hour)
+	ids := newGuideIDs()
 
 	mapping := map[string][]string{}
 	matched := map[string]bool{}
@@ -322,7 +317,7 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 			continue
 		}
 		if j.Stalker != "" {
-			n, err := a.stalkerGuide(ctx, j.Stalker, fmt.Sprintf("s%d.", i), wants, bw, mapping, matched)
+			n, err := a.stalkerGuide(ctx, j.Stalker, fmt.Sprintf("s%d.", i), wants, bw, until, mapping, matched)
 			if err != nil {
 				problems = append(problems, i18n.T("Stalker portal: %v", err))
 			}
@@ -351,7 +346,7 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 		if len(archive.Wants) > 0 {
 			arch = archive
 		}
-		res, err := epg.FilterIndex(rc, fmt.Sprintf("e%d.", i), wants, bw, now, idx, arch)
+		res, err := epg.Run(rc, fmt.Sprintf("e%d.", i), wants, bw, epg.Pass{Now: now, Until: until, Indexes: []*epg.Index{idx, arch}, Seen: ids.add})
 		rc.Close()
 		if err != nil {
 			problem(err)
@@ -371,7 +366,9 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 		f.Close()
 		return status, err
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		return status, err
+	}
 	a.guideReplacing()
 	if err := os.Rename(path+".tmp", path); err != nil {
 		return status, err
@@ -387,16 +384,20 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 	if err := a.writeGuideMap(byGuide); err != nil {
 		a.log.Printf("guide: could not save the channel mapping: %v", err)
 	}
+	if err := ids.save(a.cacheFile("guide-ids.gz")); err != nil {
+		a.log.Printf("guide: could not save its channel names: %v", err)
+	}
 	a.keepPlaylistProgrammes(index.Builder, index.Refs, failedIndex)
 	a.archiveBuilt(archive, now) // before guideBuilt replaces the live indexes it reads
 	a.guideBuilt(index.Builder.Build(), index.Refs)
 
 	// The guide must name the same service references as the bouquets.
-	if err := enigma.WriteEPGImport(a.cfg.EPGImportDir, a.cfg.PublicURL+"/epg.xml", a.epgImportMapping(mapping, a.playerType(s))); err != nil {
+	if err := enigma.WriteEPGImport(a.cfg.EPGImportDir, a.guideAddress(), a.epgImportMapping(mapping, a.playerType(s))); err != nil {
 		problems = append(problems, err.Error())
-	} else if err := enigma.EnableEPGImportSource(ctx, a.cfg.EPGImportDir); err != nil {
+	} else if err := enigma.TickEPGImportSource(ctx, a.cfg.E2Dir, true); err != nil {
 		a.log.Printf("could not enable the source in EPGImport: %v", err)
 	}
+	a.guideWritten(hex.EncodeToString(sum.Sum(nil)), status.Programmes)
 	a.log.Printf("guide: %d of %d channels, %d programmes; %d more playlist channels in the catalog", status.Matched, status.Wanted, status.Programmes, len(index.Refs))
 	if len(problems) > 0 {
 		return status, errors.New(strings.Join(problems, "; "))
@@ -404,83 +405,15 @@ func (a *App) buildEPG(ctx context.Context, jobs []epgJob, keys map[string][]str
 	return status, nil
 }
 
-// ---- nightly refresh ----
-
-func (a *App) Start(ctx context.Context) {
-	a.bg = ctx
-	a.bgWork.Add(1)
-	go func() {
-		defer a.bgWork.Done()
-		a.LoadGuides()
-	}()
-	go a.scheduler(ctx)
-}
-
-func (a *App) scheduler(ctx context.Context) {
-	// Give the network a moment after boot, then catch up if the receiver
-	// was off at refresh time.
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(45 * time.Second):
-	}
+// guideWritten asks for an import on the TV when the guide changed; the
+// plugin takes care of it with its next question (plugin.go).
+func (a *App) guideWritten(sum string, programmes int) {
 	a.mu.Lock()
-	last, hour := a.st.LastAutoRefresh, a.st.Settings.RefreshHour
-	a.mu.Unlock()
-	if hour >= 0 && (last == nil || time.Since(*last) > 26*time.Hour) {
-		a.autoRefresh(ctx)
+	defer a.mu.Unlock()
+	if sum != a.st.GuideSum && programmes > 0 {
+		a.st.GuideImport = true
 	}
-
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-t.C:
-			a.checkPlayer(ctx)
-			a.mu.Lock()
-			a.localizeFavoritesLocked() // the menu language may have changed
-			a.mu.Unlock()
-			a.mu.Lock()
-			last, hour := a.st.LastAutoRefresh, a.st.Settings.RefreshHour
-			a.mu.Unlock()
-			if hour >= 0 && now.Hour() == hour && (last == nil || now.Sub(*last) > 2*time.Hour) {
-				a.autoRefresh(ctx)
-			}
-		}
-	}
-}
-
-func (a *App) autoRefresh(ctx context.Context) {
-	a.mu.Lock()
-	ids := make([]string, 0, len(a.st.Sources))
-	for _, s := range a.st.Sources {
-		ids = append(ids, s.ID)
-	}
-	now := time.Now()
-	a.st.LastAutoRefresh = &now
-	a.save()
-	a.mu.Unlock()
-	if len(ids) == 0 {
-		return
-	}
-	a.log.Printf("nightly refresh: %d playlists", len(ids))
-	for _, id := range ids {
-		a.RefreshSource(ctx, id)
-	}
-	a.mu.Lock()
-	dirty := a.st.Dirty
-	a.mu.Unlock()
-	// Stream URLs may have changed; push them so the TV keeps working.
-	if dirty {
-		if err := a.Apply(ctx); err != nil {
-			a.log.Printf("nightly refresh: %v", err)
-		}
-		return
-	}
-	a.RebuildEPG(ctx, true)
-	a.SyncPicons(ctx, false)
+	a.st.GuideSum = sum
 }
 
 // Wait blocks until background work started by Apply has finished.

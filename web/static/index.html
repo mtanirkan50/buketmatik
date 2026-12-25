@@ -18,7 +18,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="#/home"><img class="brand-mark" src="icon.svg" alt=""><span>BuketMatik</span></a>
-    <div id="box-status" class="box-status"></div>
+    <a id="box-status" class="box-status" href="#/system"></a>
     <button id="theme-toggle" class="icon-btn theme-toggle" type="button"></button>
   </header>
   <!-- English here; app.js translates these labels at startup. -->
@@ -28,10 +28,24 @@
     <a href="#/lists" data-tab="lists" data-icon="list">My lists</a>
     <a href="#/sources" data-tab="sources" data-icon="link">Playlists</a>
     <a href="#/settings" data-tab="settings" data-icon="sliders">Settings</a>
+    <a href="#/system" data-tab="system" data-icon="cpu">System</a>
   </nav>
   <main id="view"><div class="loading">Loading…</div></main>
   <div id="applybar"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <!-- Browsers from before 2018 stop at the script below. -->
+  <script>
+    function notStarted() {
+      var view = document.getElementById('view');
+      if (window.started) return;
+      view.innerHTML = '<div class="empty"><h2>BuketMatik</h2>' +
+        '<p>This page could not start. Load it again; if that does not help, this browser is too old: use a current Chrome, Firefox, Safari or Edge.</p>' +
+        '<p lang="tr">Sayfa başlatılamadı. Yeniden yükleyin; olmazsa bu tarayıcı çok eski: güncel bir Chrome, Firefox, Safari veya Edge kullanın.</p>' +
+        '<p lang="de">Die Seite konnte nicht starten. Laden Sie sie neu; hilft das nicht, ist dieser Browser zu alt: Nutzen Sie einen aktuellen Chrome, Firefox, Safari oder Edge.</p></div>';
+    }
+    window.addEventListener('error', notStarted, true);
+  </script>
+  <script nomodule>notStarted();</script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

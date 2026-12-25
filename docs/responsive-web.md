@@ -1,6 +1,6 @@
 # Responsive channel lists
 
-This focused audit and adaptation preserves the existing Russian interface, colors, typography and navigation. Captures below show the current Go service with temporary invented channel and playlist fixtures. Receiver access and nightly refresh are disabled; the offline receiver indicator is expected.
+This is the record of an audit from the time of version 0.11.2, when the interface was in Russian. It preserved the colors, typography and navigation of that time, and was made with temporary invented channels and playlists. The web interface has been rebuilt since ([features](features.md#web-interface)); the rules for phones still hold and are checked by `make web-test`.
 
 ## Findings and changes
 
@@ -24,25 +24,3 @@ The compact layout applies only through 640 CSS pixels. Tablet and desktop keep 
 - Impeccable's source detector reported no findings for the changed UI files. Light and dark views were inspected visually.
 
 Physical iOS/Android devices, Safari and actual receiver playback were not tested. Chromium viewport emulation and synthesized touch do not certify those platforms. To reproduce screenshots, see [the development guide](development.md).
-
-## Rendered screenshots
-
-Phone, 390 × 844:
-
-![Favorites on a phone with wrapping channel names, handles and action menus](screenshots/responsive-favorites-phone.png)
-
-Phone action menu:
-
-![Channel actions with playback, probe and remove commands](screenshots/responsive-favorites-menu-phone.png)
-
-Channels on a phone, 390 × 844:
-
-![Channels on a phone with directly available favorite stars and action menus](screenshots/responsive-channels-phone.png)
-
-Tablet, 768 × 1024:
-
-![Favorites on a tablet with compact rows and readable names](screenshots/responsive-favorites-tablet.png)
-
-Desktop, 1440 × 1024:
-
-![Favorites in a desktop browser with sidebar navigation](screenshots/responsive-favorites-desktop.png)

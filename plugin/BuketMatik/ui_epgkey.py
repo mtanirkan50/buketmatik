@@ -14,9 +14,10 @@ from __future__ import absolute_import
 from twisted.internet import threads
 
 try:
-    from . import ui_api
+    from . import receiver, ui_api
     from .i18n import N_, _
 except (ImportError, ValueError):
+    import receiver
     import ui_api
     from i18n import N_, _
 
@@ -120,18 +121,25 @@ def open_guide(session, found, ref, start=None):
             except Exception:
                 pass
 
-    from Components.ParentalControl import parentalControl
     from enigma import eServiceReference
     screen = getattr(session, "current_dialog", None)
+    answer = []
 
-    def allowed(**unused):
-        if getattr(session, "current_dialog", None) is screen:
+    def allowed(*unused, **unused_too):
+        # A PIN asked later comes when the viewer is somewhere else.
+        if answer == [receiver.PIN_LATER] or getattr(session, "current_dialog", None) is screen:
             session.openWithCallback(closed, GuideScreen, source, item, crumbs, start)
 
     # Event information can name a protected channel other than the one
     # playing. Authorize that original reference before an archive URL is
     # minted, and present the PIN in the currently active dialog.
-    if parentalControl.isServicePlayable(eServiceReference(ref), callback=allowed, session=session):
+    try:
+        answer.append(receiver.may_play(session, eServiceReference(ref), allowed))
+    except Exception:
+        receiver.note("parental control")
+        open_native(screen)
+        return
+    if answer == [receiver.PLAY]:
         allowed()
 
 

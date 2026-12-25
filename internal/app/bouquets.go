@@ -1,6 +1,9 @@
 package app
 
 import (
+	"cmp"
+	"math"
+	"slices"
 	"strings"
 
 	"buketmatik/internal/i18n"
@@ -19,6 +22,55 @@ func (a *App) CreateBouquet(name string, refs []ChannelRef) (*Bouquet, error) {
 	a.touch()
 	cp := *b
 	return &cp, a.save()
+}
+
+// GroupRefs are the channels of a playlist's group in the provider's order.
+// A group can have thousands: the page names it instead of sending them.
+func (a *App) GroupRefs(source, group string) []ChannelRef {
+	var refs []ChannelRef
+	for _, c := range a.Channels(source, group, "", 0, 0).Items {
+		refs = append(refs, ChannelRef{Source: c.Source, ID: c.ID, Name: c.Name})
+	}
+	return refs
+}
+
+// ListRefs are the channels of a list, for a copy of it.
+func (a *App) ListRefs(id string) ([]ChannelRef, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b := a.bouquet(id)
+	if b == nil {
+		return nil, ErrNotFound
+	}
+	return append([]ChannelRef(nil), b.Channels...), nil
+}
+
+// SortBouquet puts the channels of a list in the order of their playlists;
+// the ones that are gone from them come last.
+func (a *App) SortBouquet(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	b := a.bouquet(id)
+	if b == nil {
+		return ErrNotFound
+	}
+	place := make(map[string]int, len(b.Channels))
+	for _, r := range b.Channels {
+		place[r.key()] = math.MaxInt
+	}
+	n := 0
+	for _, s := range a.st.Sources {
+		for _, c := range a.channels[s.ID] {
+			if key := s.ID + "/" + c.ID; place[key] != 0 {
+				n++
+				place[key] = n
+			}
+		}
+	}
+	b.Channels = slices.Clone(b.Channels)
+	slices.SortStableFunc(b.Channels, func(x, y ChannelRef) int { return cmp.Compare(place[x.key()], place[y.key()]) })
+	a.touch()
+	return a.save()
 }
 
 type BouquetPatch struct {
@@ -154,8 +206,13 @@ func (a *App) UpdateSettings(s Settings) error {
 	s.normalize()
 	s.WebifURL = strings.TrimRight(strings.TrimSpace(s.WebifURL), "/")
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	prev := a.st.Settings
+	defer func() {
+		a.mu.Unlock()
+		if prev.KeepCopy != s.KeepCopy {
+			a.copyWanted(s.KeepCopy)
+		}
+	}()
 	a.st.Settings = s
 	if prev.Picons != s.Picons || prev.PiconDir != s.PiconDir {
 		go a.SyncPicons(a.bg, false)

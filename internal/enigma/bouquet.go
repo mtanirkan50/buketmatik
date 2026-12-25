@@ -23,6 +23,13 @@ const (
 	onid = 0x1DE
 )
 
+// BouquetFormat counts the changes to how bouquet lines are written. Lists
+// written by an older version are sent to the TV again once after an update.
+//
+//	1  only ':' of the address was escaped
+//	2  '%' and control characters too, as Enigma2 writes them itself
+const BouquetFormat = 2
+
 type Service struct {
 	Key  string // stable "<source>/<channel>" key; drives the service ids
 	URL  string
@@ -50,12 +57,29 @@ func cleanName(s string) string {
 	return strings.TrimSpace(strings.NewReplacer(":", " ", "\n", " ", "\r", " ").Replace(s))
 }
 
+// encodeRef escapes an address or a name for a service reference the way
+// Enigma2's own writer does. Enigma2 undoes every %xx when it reads the
+// line, so an address that itself holds %2B must be written with %252B:
+// otherwise the player asks for "+" and the provider refuses.
+func encodeRef(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c == ':' || c == '%' || c < 32 {
+			fmt.Fprintf(&b, "%%%02x", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 // ServiceRef builds an IPTV service reference such as
 // 4097:0:1:1A2B:3C4D:1DE:0:0:0:0:http%3a//host/stream.ts:Name
 func ServiceRef(serviceType int, s Service) string {
 	sid, tsid := ids(s.Key)
 	return fmt.Sprintf("%d:0:1:%X:%X:%X:0:0:0:0:%s:%s",
-		serviceType, sid, tsid, onid, strings.ReplaceAll(s.URL, ":", "%3a"), cleanName(s.Name))
+		serviceType, sid, tsid, onid, encodeRef(s.URL), encodeRef(cleanName(s.Name)))
 }
 
 // ServiceIDs are the SID and TSID our bouquets give the channel key.

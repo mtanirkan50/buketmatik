@@ -8,9 +8,10 @@ from Components.Label import Label
 from Screens.Screen import Screen
 
 try:
-    from . import ui_api, ui_epgkey
+    from . import receiver, ui_api, ui_epgkey
     from .i18n import N_, _
 except (ImportError, ValueError):
+    import receiver
     import ui_api
     import ui_epgkey
     from i18n import N_, _
@@ -102,20 +103,32 @@ class BouquetArchiveScreen(Screen):
             from .ui_guide import GuideScreen
         except (ImportError, ValueError):
             from ui_guide import GuideScreen
-        from Components.ParentalControl import parentalControl
         from enigma import eServiceReference
+        answer = []
 
-        def allowed(**unused):
+        def allowed(*unused, **unused_too):
             if not self.closed:
                 self.session.openWithCallback(self.close, GuideScreen, source, item, _(NAME), None, True)
+            elif answer == [receiver.PIN_LATER]:
+                self.session.open(GuideScreen, source, item, _(NAME), None, True)
 
         # Authorize from the loader, which stays modal while the native
         # context menu waits to close. A PIN callback can then safely open
         # the guide, without racing the context menu's deferred close.
-        self["status"].setText(_("This channel is protected by a PIN"))
-        self["hint"].setText(_("Yellow — retry · Back — return to the channel list"))
-        if parentalControl.isServicePlayable(eServiceReference(self.ref), callback=allowed, session=self.session):
+        try:
+            answer.append(receiver.may_play(self.session, eServiceReference(self.ref), allowed))
+        except Exception:
+            receiver.note("parental control")
+            self["status"].setText(_("Could not open the channel's catch-up"))
+            return
+        if answer == [receiver.PLAY]:
             allowed()
+            return
+        self["status"].setText(_("This channel is protected by a PIN"))
+        if answer == [receiver.PIN_LATER]:
+            self["hint"].setText(_("Go back to live TV: the PIN is asked there"))
+        else:
+            self["hint"].setText(_("Yellow — retry · Back — return to the channel list"))
 
     def failed(self, failure):
         self.loading = False
@@ -131,7 +144,10 @@ def install_legacy_menu(reason, **kwargs):
     leaving the original constructor and all existing actions intact."""
     if reason != 0:
         return
-    from Screens.ChannelSelection import ChannelContextMenu
+    from Screens import ChannelSelection
+    ChannelContextMenu = getattr(ChannelSelection, "ChannelContextMenu", None)
+    if ChannelContextMenu is None:
+        return
     from Components.ChoiceList import ChoiceEntryComponent
     original = ChannelContextMenu.__init__
     if getattr(original, "buketmatik_archive", False):
@@ -139,6 +155,12 @@ def install_legacy_menu(reason, **kwargs):
 
     def init(context, session, csel, *args, **kw):
         original(context, session, csel, *args, **kw)
+        try:
+            extend(context, session, csel)
+        except Exception:  # another image's menu: it stays as it was
+            receiver.note("channel menu")
+
+    def extend(context, session, csel):
         if getattr(csel, "bouquet_mark_edit", 0) or getattr(csel, "movemode", False):
             return
         service = csel.getCurrentSelection()

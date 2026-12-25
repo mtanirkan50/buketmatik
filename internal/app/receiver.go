@@ -24,32 +24,44 @@ func (a *App) ReceiverBouquet(ctx context.Context, id string) (enigma.ReceiverBo
 	if err != nil {
 		return b, err
 	}
-	needsNames := false
-	for _, c := range b.Channels {
-		if c.Unnamed {
-			needsNames = true
-			break
-		}
+	// Enigma2's own database knows most names; its web interface the rest.
+	refs := unnamed(b)
+	if len(refs) == 0 {
+		return b, nil
 	}
-	if !needsNames {
+	name(b, enigma.ServiceNames(a.cfg.E2Dir, refs))
+	if len(unnamed(b)) == 0 {
 		return b, nil
 	}
 	a.mu.Lock()
 	settings := a.st.Settings
 	a.mu.Unlock()
-	services, err := a.webif(settings).Services(ctx, id)
-	if err == nil {
+	if services, err := a.webif(settings).Services(ctx, id); err == nil {
 		names := map[string]string{}
 		for _, svc := range services {
 			names[svc.Reference] = svc.Name
 		}
-		for i, c := range b.Channels {
-			if name := names[c.Reference]; name != "" && c.Unnamed {
-				b.Channels[i].Name, b.Channels[i].Unnamed = name, false
-			}
-		}
+		name(b, names)
 	}
 	return b, nil
+}
+
+// unnamed are the references of the entries the bouquet has no name for.
+func unnamed(b enigma.ReceiverBouquet) (refs []string) {
+	for _, c := range b.Channels {
+		if c.Unnamed {
+			refs = append(refs, c.Reference)
+		}
+	}
+	return refs
+}
+
+func name(b enigma.ReceiverBouquet, names map[string]string) {
+	for i, c := range b.Channels {
+		if name := names[c.Reference]; name != "" && c.Unnamed {
+			b.Channels[i].Name, b.Channels[i].Unnamed = name, false
+		}
+	}
 }
 
 type ReceiverResult struct {

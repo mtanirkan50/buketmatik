@@ -29,7 +29,7 @@ const archiveDay = 24 * time.Hour
 
 var ErrCatalogArchive = i18n.Error("This programme is not in the archive")
 
-func (a *App) archiveGuidePath() string { return filepath.Join(a.cfg.DataDir, "guide-archive.gob") }
+func (a *App) archiveGuidePath() string { return a.cacheFile("guide-archive.gob") }
 
 // newArchiveIndex collects the past of channels with an archive during a
 // nightly pass, whatever guide and list they are in. The window is in the
@@ -141,7 +141,10 @@ func (a *App) archiveBuilt(idx *epg.Index, now time.Time) {
 	g := b.Build()
 	var buf bytes.Buffer
 	if err := g.Encode(&buf, nil); err == nil {
-		if err := enigma.WriteFileAtomic(a.archiveGuidePath(), buf.Bytes()); err != nil {
+		if err = checkRoom(filepath.Dir(a.archiveGuidePath()), int64(buf.Len())); err == nil {
+			err = enigma.WriteFileAtomic(a.archiveGuidePath(), buf.Bytes())
+		}
+		if err != nil {
 			a.log.Printf("guide archive not saved: %v", err)
 		}
 	}
@@ -259,8 +262,9 @@ func (a *App) CatalogPlayArchive(ctx context.Context, id, key, entry string, sta
 			a.noteRecentLocked(id, cache, rec)
 		}
 		a.mu.Unlock()
+		u, headers := playlist.SplitHeaders(u)
 		return ArchivePlayback{
-			CatalogPlayback: CatalogPlayback{URL: u, Name: channel.Name, ServiceType: serviceType, Headers: map[string]string{}},
+			CatalogPlayback: CatalogPlayback{URL: u, Name: channel.Name, ServiceType: serviceType, Headers: headers},
 			Archive:         rowEntry(p),
 		}, nil
 	}

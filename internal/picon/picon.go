@@ -48,6 +48,7 @@ func FileName(ref string) string {
 // person would expect them to be used.
 var Candidates = []string{
 	"/media/hdd/picon", "/media/usb/picon", "/media/mmc/picon", "/media/cf/picon",
+	"/data/picon", // DreamOS
 	"/usr/share/enigma2/picon", "/picon",
 }
 

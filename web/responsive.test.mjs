@@ -100,7 +100,8 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
     window.orderSaves = [];
     let count = 0;
     window.fetch = (...args) => {
-      if (args[0] !== '/api/bouquets/demo-favorites' || args[1]?.method !== 'PUT') return window.originalFetch(...args);
+      const change = String(args[0]).startsWith('/api/bouquets/demo-favorites') && (args[1]?.method || 'GET') !== 'GET';
+      if (!change) return window.originalFetch(...args);
       const first = count++ === 0;
       const saved = (async () => {
         if (first) await new Promise(r => setTimeout(r, ${milliseconds}));
@@ -135,6 +136,14 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
       }
     }
   };
+  // System asks for the password also on this computer.
+  await browser('open', `${base}/#/system`);
+  await browser('wait', '#password');
+  await browser('fill', '#password', (await readFile(join(dir, 'data/web-password'), 'utf8')).trim());
+  await browser('click', '#go');
+  await browser('wait', '.section-card');
+  assert.equal(await evaluate('location.hash'), '#/system', 'the login leads back to the page that asked for it');
+
   for (const width of [360, 390, 768, 1024, 1440]) {
     await browser('set', 'viewport', String(width), width < 600 ? '844' : '1024');
     await open('lists/demo-favorites', '.list > .row');
@@ -174,10 +183,21 @@ test('channel names and actions remain usable across viewport sizes', { skip: !b
     await layout(width, true);
     if (width === 390) await screenshot('channels-390');
     for (const [path, selector] of [['lists', '.list-card'], ['sources', '.card'], ['settings', '.section-card'],
-      ['lists/demo-empty', '.empty'], ['lists/demo-missing', '.missing']]) {
+      ['lists/demo-empty', '.empty'], ['lists/demo-missing', '.missing'], ['lists/library', '.library-part, .empty'],
+      ['settings/guide', '.segmented'], ['system', '.section-card']]) {
       await open(path, selector);
       await layout(width, path.endsWith('demo-missing'));
+      if (width === 390 && path === 'system') await screenshot('system-390');
     }
+    await open('lists/demo-favorites', '.list > .row');
+    await browser('click', '.group-actions button:first-child');
+    await browser('wait', '.select-row');
+    await browser('click', '.select-row:first-child');
+    await layout(width);
+    assert.equal(await evaluate('document.querySelector(".select-tools button").disabled'), false, 'a ticked channel can be moved');
+    if (width === 390) await screenshot('select-390');
+    await browser('click', '.select-head .btn-primary');
+    await browser('wait', '.channel-row');
     t.diagnostic(`layout verified at ${width}px`);
   }
 

@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strings"
 	"time"
 
 	"buketmatik/internal/i18n"
+	"buketmatik/internal/redact"
 )
 
 type Options struct {
@@ -47,6 +49,16 @@ func (b *body) Close() error {
 	return err
 }
 
+// unsigned shortens the address that Go's network errors quote to its
+// server: the login is in the rest.
+func unsigned(err error) error {
+	var e *neturl.Error
+	if errors.As(err, &e) {
+		return &neturl.Error{Op: e.Op, URL: redact.Site(e.URL), Err: e.Err}
+	}
+	return err
+}
+
 var xzMagic = []byte{0xFD, '7', 'z', 'X', 'Z', 0x00}
 
 // Open downloads url (or opens a file:// path, handy for development) and
@@ -62,14 +74,14 @@ func Open(ctx context.Context, o Options, url string) (io.ReadCloser, error) {
 	} else {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
-			return nil, fmt.Errorf(i18n.T("Invalid link: %w"), err)
+			return nil, fmt.Errorf(i18n.T("Invalid link: %w"), unsigned(err))
 		}
 		if o.UserAgent != "" {
 			req.Header.Set("User-Agent", o.UserAgent)
 		}
 		resp, err := Client(o).Do(req)
 		if err != nil {
-			return nil, fmt.Errorf(i18n.T("Could not connect: %w"), err)
+			return nil, fmt.Errorf(i18n.T("Could not connect: %w"), unsigned(err))
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()

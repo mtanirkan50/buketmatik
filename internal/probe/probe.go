@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
 )
 
 type Result struct {
@@ -41,6 +42,8 @@ type Options struct {
 	UserAgent string
 	Sample    int           // bytes of media to read (default 1.5 MB)
 	MaxTime   time.Duration // overall budget (default 15 s)
+
+	headers map[string]string // the ones behind the address
 }
 
 func (o *Options) defaults() {
@@ -61,9 +64,7 @@ func Probe(ctx context.Context, rawURL string, o Options) Result {
 	o.defaults()
 	ctx, cancel := context.WithTimeout(ctx, o.MaxTime)
 	defer cancel()
-	if i := strings.IndexByte(rawURL, '#'); i >= 0 {
-		rawURL = rawURL[:i] // Enigma2 options like #User-Agent=
-	}
+	rawURL, o.headers = playlist.SplitHeaders(rawURL)
 	var r Result
 	if err := r.run(ctx, rawURL, o); err != nil {
 		r.OK = false
@@ -106,6 +107,9 @@ func (r *Result) get(ctx context.Context, u string, o Options) (*http.Response, 
 	}
 	if o.UserAgent != "" {
 		req.Header.Set("User-Agent", o.UserAgent)
+	}
+	for name, value := range o.headers {
+		req.Header.Set(name, value)
 	}
 	resp, err := o.Client.Do(req)
 	if err != nil {

@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """The BuketMatik TV look: colours, fonts, geometry and skin helpers.
 
-Everything is designed on a 1920x1080 canvas and scaled for HD desktops.
+Everything is designed on a 1920x1080 canvas, scaled down for HD desktops and
+centred on larger ones.
 This module is pure Python: the plugin, the test harness and the artwork
 generator (tools/genui) all read it, so the PNGs always match the skin.
 """
@@ -195,9 +196,15 @@ def asset_specs():
 
 
 class Skin(object):
-    """Builds skin XML for one desktop width (1920 canvas scaled down for HD)."""
+    """Builds skin XML for one desktop width (1920 canvas scaled down for HD).
+
+    Labels never get a border: on DreamOS they have none and Enigma2 stops
+    over the attribute, elsewhere it outlines the letters. frame() draws one."""
 
     def __init__(self, width=1920, fonts=True):
+        self.width, self.height = width, width * 9 // 16
+        # The artwork has no larger size, so a larger desktop gets a margin.
+        self.dx, self.dy = max(0, (width - 1920) // 2), max(0, (self.height - 1080) // 2)
         self.f = 1.0 if width >= 1920 else width / 1920.0
         self.folder = "fhd" if width >= 1920 else "hd"
         self.font_regular = FONT if fonts else "Regular"
@@ -206,8 +213,12 @@ class Skin(object):
     def px(self, v):
         return int(round(v * self.f))
 
+    def point(self, x, y):
+        """Where a point of the canvas is on the desktop."""
+        return self.px(x) + self.dx, self.px(y) + self.dy
+
     def pos(self, x, y):
-        return "%d,%d" % (self.px(x), self.px(y))
+        return "%d,%d" % self.point(x, y)
 
     def size(self, w, h):
         return "%d,%d" % (self.px(w), self.px(h))
@@ -220,6 +231,12 @@ class Skin(object):
 
     def box(self, x, y, w, h, color, z=0):
         return '<eLabel position="%s" size="%s" backgroundColor="%s" zPosition="%d" />' % (self.pos(x, y), self.size(w, h), color, z)
+
+    def frame(self, name, x, y, w, h, z, fill=RAIL, line=LINE):
+        """A panel with a thin line around it: two labels, <name>_line and
+        <name>, shown and hidden together."""
+        return [self.label(name + "_line", x, y, w, h, bg=line, z=z),
+                self.label(name, x + 2, y + 2, w - 4, h - 4, bg=fill, z=z + 1)]
 
     def image(self, x, y, w, h, asset, z=1):
         return '<ePixmap position="%s" size="%s" pixmap="%s" alphatest="blend" zPosition="%d" />' % (
@@ -262,7 +279,7 @@ class Skin(object):
                     self.pos(x, y), self.size(w, h), self.font(size, semi=False), TEXT, BG))
 
     def screen(self, name, body):
-        width, height = self.px(1920), self.px(1080)
+        width, height = max(self.width, self.px(1920)), max(self.height, self.px(1080))
         return ('<screen name="%s" position="0,0" size="%d,%d" flags="wfNoBorder" backgroundColor="%s" title="BuketMatik">%s</screen>'
                 % (name, width, height, BG, "".join(body)))
 

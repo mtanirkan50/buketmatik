@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"buketmatik/internal/i18n"
+	"buketmatik/internal/selfupdate"
 )
 
 // ---- where the tablet finds us ----
@@ -109,6 +110,35 @@ type Summary struct {
 	EPGText         string   `json:"epgText"`
 	Subscription    string   `json:"subscription,omitempty"` // nearest expiry
 	Problems        []string `json:"problems"`
+	// Fixes names, for a line of Problems, what helps: the web interface
+	// puts a button for it next to the line.
+	Fixes map[string]string `json:"fixes,omitempty"`
+	// Update is a newer version that can be installed, "" when there is none.
+	Update string `json:"update,omitempty"`
+}
+
+// trouble is a line of Problems and what helps against it: one of the fix
+// names, or "" when the text says it all.
+type trouble struct{ text, fix string }
+
+const (
+	fixApply      = "apply"       // send the lists again
+	fixAllLists   = "all-lists"   // switch on "multiple bouquets"
+	fixRestartGUI = "restart-gui" // restart the receiver's interface
+	fixServiceApp = "serviceapp"  // install it
+	fixSources    = "sources"     // pages of the web interface
+	fixSettings   = "settings"
+	fixSystem     = "system"
+)
+
+func (s *Summary) problem(t trouble) {
+	s.Problems = append(s.Problems, t.text)
+	if t.fix != "" {
+		if s.Fixes == nil {
+			s.Fixes = map[string]string{}
+		}
+		s.Fixes[t.text] = t.fix
+	}
 }
 
 // humanWhen says when something happened the way the tablet UI does.
@@ -146,6 +176,7 @@ func fullDate(t time.Time) string {
 
 func (a *App) Summary() Summary {
 	urls := a.TabletURLs()
+	receiver := a.systemProblems()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := time.Now()
@@ -171,10 +202,12 @@ func (a *App) Summary() Summary {
 			newest = src.UpdatedAt
 		}
 		if src.Error != "" {
-			s.Problems = append(s.Problems, i18n.T("“%[1]s”: %[2]s", src.Name, src.Error))
+			s.problem(trouble{i18n.T("“%[1]s”: %[2]s", src.Name, src.Error), fixSources})
 		}
 		warnings, expiry := accountWarnings(src, now)
-		s.Problems = append(s.Problems, warnings...)
+		for _, w := range warnings {
+			s.problem(trouble{w, fixSources})
+		}
 		if expiry != "" && (soonest == nil || src.Account.Expires.Before(*soonest)) {
 			soonest = src.Account.Expires
 			s.Subscription = expiry
@@ -199,13 +232,13 @@ func (a *App) Summary() Summary {
 		s.LastApplyText = humanWhen(*a.st.LastApply, now)
 	}
 	if a.st.LastApplyError != "" {
-		s.Problems = append(s.Problems, i18n.T("Send to TV: %s", a.st.LastApplyError))
+		s.problem(trouble{i18n.T("Send to TV: %s", a.st.LastApplyError), fixApply})
 	}
 	if a.st.ProvisionError != "" {
-		s.Problems = append(s.Problems, "config.xml: "+a.st.ProvisionError)
+		s.problem(trouble{"config.xml: " + a.st.ProvisionError, fixSettings})
 	}
-	if w := a.playerWarning(a.st.Settings); w != "" {
-		s.Problems = append(s.Problems, w)
+	if t := a.playerTrouble(a.st.Settings); t.text != "" {
+		s.problem(t)
 	}
 	e := a.st.EPG
 	switch {
@@ -223,7 +256,13 @@ func (a *App) Summary() Summary {
 		s.EPGText = i18n.T("not loaded yet")
 	}
 	if e.Error != "" {
-		s.Problems = append(s.Problems, i18n.T("Programme guide: %s", e.Error))
+		s.problem(trouble{i18n.T("Programme guide: %s", e.Error), fixSettings})
+	}
+	for _, t := range receiver {
+		s.problem(t)
+	}
+	if selfupdate.Newer(a.st.Update.Latest, a.cfg.Version) && a.st.Settings.AutoUpdate != "off" {
+		s.Update = a.st.Update.Latest
 	}
 	s.Busy = s.Refreshing || e.Running
 	return s

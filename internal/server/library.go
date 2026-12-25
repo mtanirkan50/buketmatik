@@ -55,6 +55,10 @@ func (s *server) libraryRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/catalog/favorites", favorite(true))
 	mux.HandleFunc("DELETE /api/catalog/favorites", favorite(false))
+	// ?id= takes one row off the recents, without it all of them.
+	mux.HandleFunc("DELETE /api/catalog/recent", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, a.ForgetRecent(r.URL.Query().Get("id")))
+	})
 	// The TV catalog closed: what it changed in the library reaches the
 	// flash now instead of within the minute.
 	mux.HandleFunc("POST /api/catalog/close", func(w http.ResponseWriter, r *http.Request) {

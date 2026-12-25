@@ -90,15 +90,17 @@ def check(dist, filename, fmt, machine, elf_class, deb_arch):
     for field in ('Replaces', 'Conflicts'):
         assert 'dreaminator' in fields[field].split(', '), fields
     assert 'Depends' not in fields, fields
+    # With some opkg versions a recommended package that cannot be downloaded fails the installation.
+    assert 'Recommends' not in fields, fields
     if fmt == 'ipk':
-        assert fields['Recommends'] == 'enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport', fields
+        assert 'Installed-Size' not in fields, fields
     else:
-        assert 'Recommends' not in fields and int(fields['Installed-Size']) > 0, fields
-    for script in ('postinst', 'prerm', 'postrm'):
+        assert int(fields['Installed-Size']) > 0, fields
+    for script in ('preinst', 'postinst', 'prerm', 'postrm'):
         mode, text = control[script]
         assert mode == 0o755, script + ' not executable'
         assert b'\r' not in text, script + ' has CRLF'
-        assert text.startswith(b'#!/bin/sh\n[ -n "$D" ] && exit 0\n'), script + ' lacks the offline-build guard'
+        assert text.startswith(b'#!/bin/sh\n') and b'[ -n "$D" ]' in text, script + ' lacks the offline-build guard'
 
     data = files(ar['data.tar.gz'])
     mode, binary = data['usr/bin/buketmatik']
@@ -121,7 +123,12 @@ def check(dist, filename, fmt, machine, elf_class, deb_arch):
         if not source.is_file() or '__pycache__' in source.parts or source.suffix in ('.pyc', '.pyo') or source.name.startswith('.'):
             continue
         dest = 'usr/lib/enigma2/python/Plugins/Extensions/' + source.relative_to(ROOT / 'plugin').as_posix()
-        assert data[dest][1] == source.read_bytes(), 'stale/missing plugin asset: ' + dest
+        want = source.read_bytes()
+        if source.name == 'version.py':
+            stamped = want.replace(b'\nVERSION = "dev"\n', b'\nVERSION = "%s"\n' % VERSION.encode())
+            assert stamped != want, 'version.py has no line to stamp'
+            want = stamped
+        assert data[dest][1] == want, 'stale/missing plugin asset: ' + dest
     assert not any(n.endswith(('.pyc', '.pyo')) or '__pycache__' in n for n in data), 'compiled leftovers'
     print('%s: %s, version %s, CPU, scripts and all plugin assets OK' % (filename, fields['Architecture'], VERSION))
     return binary

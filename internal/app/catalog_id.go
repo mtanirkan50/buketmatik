@@ -29,6 +29,9 @@ func catalogID(parts ...string) string {
 	return strings.Join(parts, "/")
 }
 
+// ChannelCatalogID is the persistent id of a playlist's channel.
+func ChannelCatalogID(source, channel string) string { return catalogID(source, "itv", channel) }
+
 // parseCatalogID splits a persistent id; rest holds the provider parts.
 func parseCatalogID(id string) (source, section string, rest []string, ok bool) {
 	parts := strings.Split(id, "/")

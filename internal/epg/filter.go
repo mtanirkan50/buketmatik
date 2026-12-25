@@ -231,6 +231,23 @@ func Filter(r io.Reader, prefix string, wants []Want, w io.Writer, now time.Time
 // FilterIndex is Filter that also fills the indexes in the same pass (the
 // catalog's 36 hours and the archive's past days); nil ones are skipped.
 func FilterIndex(r io.Reader, prefix string, wants []Want, w io.Writer, now time.Time, indexes ...*Index) (Result, error) {
+	return Run(r, prefix, wants, w, Pass{Now: now, Indexes: indexes})
+}
+
+// Pass is what one run over a guide does besides writing the wanted channels.
+type Pass struct {
+	Now time.Time
+	// Until leaves out programmes that start later (zero: all): Enigma2
+	// keeps the whole guide in memory, and nobody looks two weeks ahead.
+	Until   time.Time
+	Indexes []*Index
+	// Seen is told every channel of the guide, wanted or not.
+	Seen func(id, name string)
+}
+
+// Run streams the XMLTV document r once.
+func Run(r io.Reader, prefix string, wants []Want, w io.Writer, pass Pass) (Result, error) {
+	now, indexes := pass.Now, pass.Indexes
 	written := newMatcher(wants)
 	type indexing struct {
 		*Index
@@ -285,6 +302,9 @@ func FilterIndex(r io.Reader, prefix string, wants []Want, w io.Writer, now time
 			name := ch.ID
 			if len(ch.Names) > 0 {
 				name = ch.Names[0]
+			}
+			if pass.Seen != nil {
+				pass.Seen(ch.ID, name)
 			}
 			for _, i := range written.match(ch, names) {
 				v := variant{oid: prefix + ch.ID + shiftSuffix(wants[i].Shift), shift: wants[i].Shift}
@@ -360,8 +380,12 @@ func FilterIndex(r io.Reader, prefix string, wants []Want, w io.Writer, now time
 				b.Add(prefix+channel, from, to, firstText(p.Titles), 0)
 			}
 			stop, stopOK := parseTime(p.Stop)
+			start, startOK := parseTime(p.Start)
 			for _, v := range vs {
 				if stopOK && stop.Add(v.shift).Before(cutoff) {
+					continue
+				}
+				if startOK && !pass.Until.IsZero() && start.Add(v.shift).After(pass.Until) {
 					continue
 				}
 				fmt.Fprintf(w, `<programme start="%s" stop="%s" channel="%s">`,

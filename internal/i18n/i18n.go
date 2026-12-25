@@ -100,6 +100,7 @@ var (
 	mu           sync.Mutex
 	settingsPath = DefaultSettingsPath
 	override     string
+	menu         string // as the plugin inside Enigma2 reports it
 	cached       = "en"
 	cachedMod    time.Time
 	cachedSize   int64
@@ -138,12 +139,27 @@ func Override() string {
 	return override
 }
 
+// SetMenuLanguage takes the menu language from the plugin inside Enigma2,
+// which knows it; the settings file only tells when it is not the image's
+// default. "" changes nothing.
+func SetMenuLanguage(locale string) {
+	if strings.TrimSpace(locale) == "" {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	menu = Normalize(locale)
+}
+
 // Lang is the current interface language.
 func Lang() string {
 	mu.Lock()
 	defer mu.Unlock()
 	if override != "" {
 		return override
+	}
+	if menu != "" {
+		return menu
 	}
 	t := now()
 	if !checked.IsZero() && t.Sub(checked) < checkEvery {

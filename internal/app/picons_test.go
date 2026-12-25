@@ -58,7 +58,7 @@ func TestPicons(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refs []ChannelRef
-	for _, c := range a.Channels(src.ID, "", "", 0).Items {
+	for _, c := range a.Channels(src.ID, "", "", 0, 0).Items {
 		refs = append(refs, ChannelRef{Source: c.Source, ID: c.ID})
 	}
 	a.ModifyBouquet(a.st.Bouquets[0].ID, refs, nil)

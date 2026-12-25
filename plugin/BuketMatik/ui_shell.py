@@ -60,6 +60,7 @@ LAST_PLACE = {}
 SOURCE_KIND = {"stalker": N_("Portal"), "m3u": "M3U", "file": "M3U", "xtream": "Xtream"}
 # Notes over a filled list: centred under the content, inside the safe area.
 TOAST = ((T.GRID["x"] + 1840) // 2 - 480, 1032 - 112, 960, 112)
+TOAST_PARTS = ("toast_line", "toast", "toast_text", "toast_hint")
 KEYMAP_CONTEXT = "BuketMatikActions"
 # OK acts on release ("ok"); holding it ("okLong") adds to or removes from
 # the favorites; "okDown" (the press) clears the hold of the previous one.
@@ -122,8 +123,9 @@ def build_skin(width):
             b.append(s.text(x, 104, width + 8, 36, _(label), 22, T.TEXT_2))
         if kind == "kbd":
             x -= 62
-            b.append('<eLabel position="%s" size="%s" font="%s" foregroundColor="%s" backgroundColor="%s" borderWidth="2" borderColor="%s" '
-                     'halign="center" valign="center" zPosition="2" text="CH±" />' % (s.pos(x, 107), s.size(54, 30), s.font(18), T.TEXT_2, T.BG, T.LINE))
+            b.append(s.box(x, 107, 54, 30, T.LINE, z=2))
+            b.append('<eLabel position="%s" size="%s" font="%s" foregroundColor="%s" backgroundColor="%s" '
+                     'halign="center" valign="center" zPosition="3" text="CH±" />' % (s.pos(x + 2, 109), s.size(50, 26), s.font(18), T.TEXT_2, T.BG))
         elif kind == "red":
             x -= 22
             b.append(s.pixmap("hint_red_dot", x, 115, 14, 14, z=2, asset="dot_red"))
@@ -149,10 +151,12 @@ def build_skin(width):
     b.append(s.label("msg2", T.GRID["x"], 448, 1272, 40, 24, T.MUTED, halign="center", z=6))
     # Over a filled list a note gets a solid panel: text drawn over rows is unreadable.
     x, y, w, h = TOAST
-    b.append('<widget name="toast" position="%s" size="%s" backgroundColor="%s" borderWidth="%d" borderColor="%s" zPosition="9" />'
-             % (s.pos(x, y), s.size(w, h), T.RAIL, max(1, s.px(2)), T.LINE))
-    b.append(s.label("toast_text", x + 32, y + 14, w - 64, 46, 30, T.TEXT, semi=True, halign="center", bg=T.RAIL, z=10))
-    b.append(s.label("toast_hint", x + 32, y + 62, w - 64, 34, 22, T.MUTED, halign="center", bg=T.RAIL, z=10))
+    # Not s.frame(): after an update from 1.0.1 Enigma2 may still have that
+    # version's ui_theme in memory (see version.py).
+    b.append(s.label("toast_line", x, y, w, h, bg=T.LINE, z=9))
+    b.append(s.label("toast", x + 2, y + 2, w - 4, h - 4, bg=T.RAIL, z=10))
+    b.append(s.label("toast_text", x + 32, y + 14, w - 64, 46, 30, T.TEXT, semi=True, halign="center", bg=T.RAIL, z=11))
+    b.append(s.label("toast_hint", x + 32, y + 62, w - 64, 34, 22, T.MUTED, halign="center", bg=T.RAIL, z=11))
     return s, s.screen("BuketMatikShell", b)
 
 
@@ -203,8 +207,7 @@ class Shell(Screen):
         for i, (key, label, y) in enumerate(T.RAIL_ITEMS):
             self["rail_icon_%d" % i] = Pixmap()
             self["rail_label_%d" % i] = Label(_(label))
-        for name in ("context", "title", "meta", "hint_red", "cat_track", "cat_thumb", "msg", "msg2", "toast", "toast_text",
-                     "toast_hint"):
+        for name in ("context", "title", "meta", "hint_red", "cat_track", "cat_thumb", "msg", "msg2") + TOAST_PARTS:
             self[name] = Label("")
         self["hint_red_dot"] = Pixmap()
         self["cat_active"] = Pixmap()
@@ -375,11 +378,11 @@ class Shell(Screen):
         names = ("toast_text", "toast_hint") if filled else ("msg", "msg2")
         self[names[0]].setText(ui_api.text(text))
         self[names[1]].setText(ui_api.text(hint))
-        for name in ("toast", "toast_text", "toast_hint", "msg", "msg2"):
+        for name in TOAST_PARTS + ("msg", "msg2"):
             visible(self[name], (name.startswith("toast")) == filled)
 
     def hide_message(self):
-        for name in ("msg", "msg2", "toast", "toast_text", "toast_hint"):
+        for name in ("msg", "msg2") + TOAST_PARTS:
             self[name].hide()
 
     def show_categories(self, on):

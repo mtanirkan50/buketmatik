@@ -74,7 +74,8 @@ func (s *server) catalogRoutes(mux *http.ServeMux) {
 	// Programme of a channel: now and next with descriptions; with day=N
 	// (0 today, 1 tomorrow…) also that day's programmes. tz is the TV's
 	// offset from UTC in minutes, so days are the TV's days. id, the
-	// persistent id, finds the channel once its key expired.
+	// persistent id, finds the channel once its key expired; the web
+	// interface names it with channel, its id in the playlist.
 	mux.HandleFunc("GET /api/catalog/{source}/epg", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
@@ -97,7 +98,11 @@ func (s *server) catalogRoutes(mux *http.ServeMux) {
 			}
 			zone = time.FixedZone("TV", m*60)
 		}
-		key := a.CurrentKey(r.PathValue("source"), q.Get("key"), q.Get("id"))
+		id := q.Get("id")
+		if channel := q.Get("channel"); channel != "" {
+			id = app.ChannelCatalogID(r.PathValue("source"), channel)
+		}
+		key := a.CurrentKey(r.PathValue("source"), q.Get("key"), id)
 		v, err := a.CatalogGuide(ctx, r.PathValue("source"), key, day, zone)
 		catalogReply(w, v, err)
 	})
@@ -198,6 +203,31 @@ func (s *server) catalogRoutes(mux *http.ServeMux) {
 		}
 		v, err := a.CatalogPlayEntry(ctx, r.PathValue("source"), p.Key, p.ID)
 		catalogReply(w, v, err)
+	})
+	// The web interface starts something on the TV: a movie or an episode by
+	// its row, or with start a recording of the channel. The address of the
+	// stream stays on the receiver.
+	mux.HandleFunc("POST /api/tv/play", func(w http.ResponseWriter, r *http.Request) {
+		var p struct {
+			Source  string `json:"source"`
+			Key     string `json:"key"`
+			ID      string `json:"id"`
+			Channel string `json:"channel"`
+			Start   int64  `json:"start"`
+		}
+		if !readJSON(w, r, &p) {
+			return
+		}
+		if p.Channel != "" {
+			p.ID = app.ChannelCatalogID(p.Source, p.Channel)
+		}
+		if p.Source == "" || p.Key == "" && p.ID == "" {
+			catalogReply(w, nil, app.ErrCatalogInput)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
+		defer cancel()
+		catalogReply(w, map[string]bool{"ok": true}, a.PlayOnTV(ctx, p.Source, p.Key, p.ID, p.Start))
 	})
 }
 

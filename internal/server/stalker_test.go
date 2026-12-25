@@ -40,7 +40,7 @@ func TestStalkerResolverRedirects(t *testing.T) {
 	}
 	// AddSource already started a refresh in the background; the call above
 	// returns at once while it runs. Wait for its channels.
-	for deadline := time.Now().Add(10 * time.Second); a.Channels(src.ID, "", "", 0).Total == 0; {
+	for deadline := time.Now().Add(10 * time.Second); a.Channels(src.ID, "", "", 0, 0).Total == 0; {
 		if time.Now().After(deadline) {
 			t.Fatal("the portal's channels never arrived")
 		}

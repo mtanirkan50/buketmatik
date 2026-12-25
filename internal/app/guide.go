@@ -95,8 +95,8 @@ func (a *App) now() time.Time {
 	return time.Now()
 }
 
-func (a *App) guideMapPath() string      { return filepath.Join(a.cfg.DataDir, "epg-map.json") }
-func (a *App) playlistGuidePath() string { return filepath.Join(a.cfg.DataDir, "guide-playlists.gob") }
+func (a *App) guideMapPath() string      { return a.cacheFile("epg-map.json") }
+func (a *App) playlistGuidePath() string { return a.cacheFile("guide-playlists.gob") }
 
 // ---------------------------------------------------------------- building
 
@@ -197,7 +197,10 @@ func (a *App) maybeReloadGuide() {
 func (a *App) guideBuilt(g *epg.Guide, refs map[string]epg.GuideRef) {
 	var buf bytes.Buffer
 	if err := g.Encode(&buf, refs); err == nil {
-		if err := enigma.WriteFileAtomic(a.playlistGuidePath(), buf.Bytes()); err != nil {
+		if err = checkRoom(filepath.Dir(a.playlistGuidePath()), int64(buf.Len())); err == nil {
+			err = enigma.WriteFileAtomic(a.playlistGuidePath(), buf.Bytes())
+		}
+		if err != nil {
 			a.log.Printf("playlist guide not saved: %v", err)
 		}
 	}
@@ -513,7 +516,7 @@ type CatalogGuide struct {
 	Next       *GuideEntry  `json:"next,omitempty"`
 	Day        *int         `json:"day,omitempty"`
 	Date       string       `json:"date,omitempty"`
-	Programmes []GuideEntry `json:"programmes,omitempty"`
+	Programmes []GuideEntry `json:"programmes,omitzero"` // [] for a day without any
 	Days       []int        `json:"days"`
 	Origin     string       `json:"origin,omitempty"`
 	Archive    int          `json:"archive,omitempty"` // days the provider keeps

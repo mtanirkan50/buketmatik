@@ -38,19 +38,20 @@ const extensionsDest = "./usr/lib/enigma2/python/Plugins/Extensions/"
 // executable, so a package fits every receiver of its CPU, whatever the
 // image calls its architecture.
 type CPU struct {
-	Name    string // in the file name: buketmatik_<name>.ipk
-	Deb     string // Debian (DreamOS) architecture
-	Machine elf.Machine
-	Class   elf.Class
+	Name     string // in the file name: buketmatik_<name>.ipk
+	Deb      string // Debian (DreamOS) architecture
+	Machine  elf.Machine
+	Class    elf.Class
+	Machines string // what uname -m says on receivers that run it (shell pattern)
 }
 
 // CPUs: mipsel is built soft-float, so it runs with and without an FPU;
 // armv7 runs on 32-bit ARM receivers and on 64-bit ones that run 32-bit
-// programs too.
+// programs too, but not on ARMv5 and ARMv6 (first Raspberry Pi).
 var CPUs = []CPU{
-	{"mipsel", "mipsel", elf.EM_MIPS, elf.ELFCLASS32},
-	{"armv7", "armhf", elf.EM_ARM, elf.ELFCLASS32},
-	{"aarch64", "arm64", elf.EM_AARCH64, elf.ELFCLASS64},
+	{"mipsel", "mipsel", elf.EM_MIPS, elf.ELFCLASS32, "mips*"},
+	{"armv7", "armhf", elf.EM_ARM, elf.ELFCLASS32, "armv[789]* | aarch64 | arm64"},
+	{"aarch64", "arm64", elf.EM_AARCH64, elf.ELFCLASS64, "aarch64 | arm64"},
 }
 
 // LookupCPU accepts the package names and the Debian ones (armhf, arm64).
@@ -69,21 +70,19 @@ func LookupCPU(name string) (CPU, error) {
 // this one, and their files (same paths) may be taken over.
 const formerPackages = "dreaminator, buketmatik"
 
-// recommends are installed by opkg together with the package, from the
-// receiver's own feed: ServiceApp (players 5001/5002 for config.xml's
-// <streamtype>) and EPGImport (the programme guide). They are built for each
-// image, so they cannot be bundled; as recommendations a feed without them
-// only prints a notice and the package still installs (BuketMatik then
-// falls back to the 4097 player). OpenATV, OpenPLi, VTi, OpenViX and the
-// other OE-Alliance images use these names. DreamOS has its own feeds.
-const recommends = "enigma2-plugin-systemplugins-serviceapp, enigma2-plugin-extensions-epgimport"
-
 const description = "IPTV playlists, Stalker portals and bouquets for Enigma2 (web interface on port 8088)"
 
 // versionPattern keeps the version a valid opkg/dpkg version and the control
 // file one block.
 var versionPattern = regexp.MustCompile(`^[0-9][A-Za-z0-9.+~-]*$`)
 
+// controlFile names no dependencies, and no recommendations either: opkg
+// gives up the whole installation when a recommended package that its lists
+// name cannot be downloaded. ServiceApp and EPGImport are installed by the
+// service itself after its first start.
+//
+// The .ipk has no Installed-Size: opkg versions disagree on its unit; its
+// preinst looks at the free space itself.
 func controlFile(format, version string, cpu CPU, installedKB int64) string {
 	var b strings.Builder
 	arch := "all" // every opkg accepts it, whatever the image calls its CPU
@@ -97,7 +96,6 @@ func controlFile(format, version string, cpu CPU, installedKB int64) string {
 	fmt.Fprintf(&b, "Section: extra\nPriority: optional\nHomepage: %s\n", homepage)
 	if format == "ipk" {
 		b.WriteString("License: MIT\n")
-		b.WriteString("Recommends: " + recommends + "\n")
 	}
 	fmt.Fprintf(&b, "Replaces: %s\nConflicts: %s\n", formerPackages, formerPackages)
 	fmt.Fprintf(&b, "Description: %s\n", description)
@@ -244,6 +242,9 @@ func Build(o Options) ([]byte, error) {
 		}
 		dest := extensionsDest + f.Name() + "/"
 		plugin, err := pluginEntries(filepath.Join(o.PluginDir, f.Name()), dest)
+		if err == nil && f.Name() == "BuketMatik" {
+			err = stampVersion(plugin, dest+"version.py", o.Version)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -254,11 +255,12 @@ func Build(o Options) ([]byte, error) {
 	for _, e := range data {
 		size += int64(len(e.data))
 	}
+	sizeKB := (size + 1023) / 1024
 	control := []entry{
 		{name: "./", mode: 0o755},
-		{name: "./control", mode: 0o644, data: []byte(controlFile(o.Format, o.Version, o.CPU, (size+1023)/1024))},
+		{name: "./control", mode: 0o644, data: []byte(controlFile(o.Format, o.Version, o.CPU, sizeKB))},
 	}
-	for _, s := range maintainerScripts(o.Format, o.CPU) {
+	for _, s := range maintainerScripts(o.Format, o.CPU, sizeKB) {
 		control = append(control, entry{name: "./" + s.name, mode: 0o755, data: []byte(s.text)})
 	}
 	if o.Format == "deb" {
@@ -272,6 +274,23 @@ func Build(o Options) ([]byte, error) {
 	arMember(&ar, "control.tar.gz", tarGz(control, mtime), mtime)
 	arMember(&ar, "data.tar.gz", tarGz(data, mtime), mtime)
 	return ar.Bytes(), nil
+}
+
+// stampVersion writes the version into the plugin: after an update it
+// notices that Enigma2 still runs the code of the version before.
+func stampVersion(plugin []entry, file, version string) error {
+	const line = "\nVERSION = \"dev\"\n"
+	for i, e := range plugin {
+		if e.name != file {
+			continue
+		}
+		if bytes.Count(e.data, []byte(line)) != 1 {
+			return fmt.Errorf("%s: no line VERSION = \"dev\"", file)
+		}
+		plugin[i].data = bytes.Replace(e.data, []byte(line), []byte("\nVERSION = \""+version+"\"\n"), 1)
+		return nil
+	}
+	return errors.New(file + " is missing")
 }
 
 // readScript reads a file the receiver runs or parses as it is packed. A

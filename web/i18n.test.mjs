@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // in step without a build step.
 
 const STATIC = new URL('./static/', import.meta.url);
-const SOURCES = ['app.js', 'receiver.js'];
+const SOURCES = ['app.js', 'guide.js', 'library.js', 'lists.js', 'programme.js', 'receiver.js', 'system.js'];
 const LANGUAGES = ['tr', 'de'];
 
 const LITERAL = String.raw`'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|\x60(?:\\.|[^\x60\\])*\x60`;
@@ -63,6 +63,11 @@ async function catalog(lang) {
   return JSON.parse(text);
 }
 
+test('every script is checked', async () => {
+  const scripts = (await readdir(fileURLToPath(STATIC))).filter((f) => f.endsWith('.js')).sort();
+  assert.deepEqual(scripts, SOURCES);
+});
+
 test('source strings are found', async () => {
   const { plain, counted } = await usedKeys();
   assert.ok(plain.size > 200, `only ${plain.size} t() keys found: is the scanner broken?`);
@@ -105,7 +110,7 @@ for (const lang of LANGUAGES) {
   test(`${lang}.json has no stale keys`, async () => {
     const { plain, counted } = await usedKeys();
     const stale = Object.keys(await catalog(lang)).filter((key) => !plain.has(key) && !counted.has(key));
-    assert.deepEqual(stale, [], `${lang}.json keys no longer used in app.js/receiver.js`);
+    assert.deepEqual(stale, [], `${lang}.json keys no longer used in the scripts`);
   });
 }
 

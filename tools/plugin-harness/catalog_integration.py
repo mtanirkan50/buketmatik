@@ -18,8 +18,8 @@ sys.path.insert(0, os.path.join(harness.ROOT, "plugin", "BuketMatik"))
 import plugin
 import ui_api
 
-plugin.BASE = ui_api.BASE = harness.BASE
-if plugin.BASE not in ("http://127.0.0.1:8088", "http://localhost:8088"):
+ui_api.BASE = harness.BASE
+if ui_api.BASE not in ("http://127.0.0.1:8088", "http://localhost:8088"):
     raise SystemExit("Catalog integration runs only against the local simulator")
 
 api = ui_api.request_json
@@ -63,11 +63,11 @@ nothing = api(base + "/search?" + urlencode({"type": "vod", "q": "нет так�
 assert nothing["scope"] == "server" and nothing["items"] == []
 demo = api(base + "/items?" + urlencode({"type": "vod", "category": "2", "page": 1}))
 assert demo["total"] >= 60 and demo["items"][0]["hasPoster"] and demo["items"][0]["rating"]["source"] == "imdb"
-art = plugin.api(base + "/image?" + urlencode({"key": demo["items"][0]["key"], "kind": "poster"}))
+art = ui_api.fetch(base + "/image?" + urlencode({"key": demo["items"][0]["key"], "kind": "poster"}))
 assert art.startswith(b"\xff\xd8"), "JPEG artwork passes through unchanged"
 first = play(film)
 assert play(film)["url"] != first["url"]
-poster = plugin.api(base + "/poster?" + urlencode({"key":film["key"]}))
+poster = ui_api.fetch(base + "/poster?" + urlencode({"key":film["key"]}))
 assert poster.startswith(b"\x89PNG")
 for section, root in [("vod",movies[1]), ("vod",movies[2]), ("series",items("series")["items"][0])]:
     seasons = items(section,root["key"])["items"]
@@ -113,7 +113,7 @@ def upload_playlist():
             "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"harness.m3u\"\r\n"
             "Content-Type: audio/x-mpegurl\r\n\r\n" % (boundary, boundary)).encode("utf-8")
     body += M3U.encode("utf-8") + ("\r\n--%s--\r\n" % boundary).encode("utf-8")
-    req = Request(plugin.BASE + "/api/sources/upload", body, {"Content-Type": "multipart/form-data; boundary=" + boundary})
+    req = Request(ui_api.BASE + "/api/sources/upload", body, {"Content-Type": "multipart/form-data; boundary=" + boundary})
     return json.loads(urlopen(req, timeout=30).read().decode("utf-8"))
 
 playlist = next((s for s in api("/api/catalog/sources") if s["name"] == "Playlist harness"), None) or upload_playlist()

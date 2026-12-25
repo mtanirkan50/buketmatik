@@ -16,20 +16,39 @@ FOUND = {"source": {"id": "s1", "name": "Playlist"},
 
 
 class BouquetTest(unittest.TestCase):
+    def setUp(self):
+        self.menu = getattr(PluginDescriptor, "WHERE_CHANNEL_CONTEXT_MENU", None)
+
+    def tearDown(self):
+        if self.menu is not None:
+            PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU = self.menu
+        elif hasattr(PluginDescriptor, "WHERE_CHANNEL_CONTEXT_MENU"):
+            del PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU
+
     def test_native_menu_uses_selected_service_and_keeps_catalog_entries(self):
         PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU = "channelmenu"
-        try:
-            entries = plugin.Plugins()
-            matches = [p for p in entries if p.where == "channelmenu"]
-            self.assertEqual(len(matches), 1)
-            self.assertEqual(matches[0].name, "BuketMatik catch-up")
-            session = Session()
-            matches[0].fnc(session, service=eServiceReference(REF))
-            cls, args = session.opened[-1]
-            self.assertEqual((cls.__name__, args), ("BouquetArchiveScreen", (REF,)))
-            self.assertEqual([p.name for p in entries if p.where == "pluginmenu"], ["BuketMatik"])
-        finally:
-            del PluginDescriptor.WHERE_CHANNEL_CONTEXT_MENU
+        entries = plugin.Plugins()
+        matches = [p for p in entries if p.where == "channelmenu"]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].name, "BuketMatik catch-up")
+        session = Session()
+        service = eServiceReference(REF)
+        if harness.DREAMOS:  # calls it like this, and asks first whether to show it
+            matches[0].fnc(session, service)
+            shown = matches[0].helperfnc
+
+            class Selection(object):
+                def getCurrentSelection(self):
+                    return service
+            self.assertTrue(shown(Selection()))
+            service = eServiceReference("1:0:1:6DCA:44D:1:C00000:0:0:0:")
+            self.assertFalse(shown(Selection()), "a satellite channel keeps its own menu")
+            self.assertFalse(shown(None))
+        else:
+            matches[0].fnc(session, service=service)
+        cls, args = session.opened[-1]
+        self.assertEqual((cls.__name__, args), ("BouquetArchiveScreen", (REF,)))
+        self.assertEqual([p.name for p in entries if p.where == "pluginmenu"], ["BuketMatik"])
 
     def test_legacy_menu_is_installed_once_and_preserves_existing_actions(self):
         import ui_bouquet
@@ -72,6 +91,26 @@ class BouquetTest(unittest.TestCase):
         Selection.getCurrentSelection = lambda self: eServiceReference(REF.replace(":0:1:", ":40:1:", 1))
         self.assertEqual(len(Context(Session(), Selection())["menu"].list), 1, "markers keep the original menu")
 
+    def test_another_kind_of_menu_stays_as_it_was(self):
+        import receiver
+        import ui_bouquet
+        noted = []
+        original, receiver.note = receiver.note, noted.append
+        try:
+            class Context(object):
+                def __init__(self, session, csel):
+                    self.csel = csel
+            harness.module("Screens.ChannelSelection").ChannelContextMenu = Context
+            harness.module("Components.ChoiceList").ChoiceEntryComponent = lambda text: [text]
+            ui_bouquet.install_legacy_menu(0)
+            csel = object()
+            self.assertIs(Context(Session(), csel).csel, csel)
+            self.assertEqual(noted, ["channel menu"])
+            del harness.module("Screens.ChannelSelection").__dict__["__doc__"]
+            ui_bouquet.install_legacy_menu(0)  # an image without this class
+        finally:
+            receiver.note = original
+
     def test_parental_protection_is_checked_before_opening(self):
         import ui_bouquet
         from Components.ParentalControl import parentalControl
@@ -94,6 +133,28 @@ class BouquetTest(unittest.TestCase):
             count = len(session.opened)
             pending[0][1](ref=eServiceReference(REF))
             self.assertEqual(len(session.opened), count, "authorization cannot reopen a closed archive entry")
+        finally:
+            parentalControl.isServicePlayable = original
+
+    def test_older_images_ask_for_the_pin_back_at_live_tv(self):
+        import ui_bouquet
+        from Components.ParentalControl import parentalControl
+        original = parentalControl.isServicePlayable
+        pending = []
+        def check(ref, callback):
+            pending.append(callback)
+            return False
+        parentalControl.isServicePlayable = check
+        try:
+            session = Session()
+            screen = ui_bouquet.BouquetArchiveScreen(session, REF)
+            screen.resolved(FOUND)
+            self.assertEqual(session.opened, [])
+            self.assertIn("PIN", screen["status"].getText())
+            self.assertIn("live TV", screen["hint"].getText())
+            screen.close()
+            pending[0](eServiceReference(REF))
+            self.assertEqual(session.opened[-1][0].__name__, "GuideScreen", "the viewer closed the lists to answer it")
         finally:
             parentalControl.isServicePlayable = original
 
@@ -121,10 +182,12 @@ class BouquetTest(unittest.TestCase):
         self.assertEqual(csel.onExecBegin, [], "one return must not override later user navigation")
 
     def test_legacy_registration_preserves_the_existing_hotkey_entry_numbers(self):
+        if self.menu is not None:
+            return  # an image with its own entry for plugins
         entries = plugin.Plugins()
-        self.assertEqual([p.where for p in entries], ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"])
-        self.assertIs(entries[-2].fnc, plugin.archive_session)
-        self.assertIs(entries[-1].fnc, plugin.reload_session)
+        self.assertEqual([p.where for p in entries], ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart", "autostart"])
+        self.assertIs(entries[2].fnc, plugin.archive_session)
+        self.assertIs(entries[3].fnc, plugin.link_session)
 
     def test_closing_loader_drops_a_late_answer(self):
         import ui_bouquet

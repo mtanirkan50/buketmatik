@@ -3,6 +3,8 @@ package installertest
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +22,7 @@ const systemPath = `PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/local/bin:/usr/sbi
 // realTools are the ordinary commands installer.sh and the fakes use; the
 // private PATH reaches them through wrappers, so the machine's own opkg,
 // dpkg, curl and wget stay out of sight.
-var realTools = []string{"awk", "cat", "cp", "dd", "grep", "head", "mkdir", "mktemp", "rm", "sed", "sha256sum"}
+var realTools = []string{"awk", "cat", "cp", "dd", "grep", "head", "ls", "mkdir", "mktemp", "mv", "rm", "sed", "sha256sum", "tail"}
 
 // shPath is a path as the shell sees it: Git Bash on Windows wants /c/….
 func shPath(p string) string {
@@ -100,7 +102,20 @@ func newReceiver(t *testing.T, shell []string, machine string, commands ...strin
 		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(data)), a)
 	}
 	write(t, filepath.Join(r.release, "SHA256SUMS"), sums.String())
-	write(t, filepath.Join(r.root, "usr", "bin", "buketmatik"), "#!/bin/sh\necho 1.0.0\n")
+	// The program as the package brings it, and an installation from before.
+	for _, name := range []string{"program", "usr/bin/buketmatik"} {
+		write(t, filepath.Join(r.root, name), `#!/bin/sh
+case "$1" in
+-ping)
+	[ -z "$FAKE_OLD" ] || exit 2 # flag provided but not defined
+	[ -z "$FAKE_SILENT" ] || exit 1
+	echo 1.1.0 http://192.168.1.50:8090
+	;;
+-version) echo 1.0.1 ;;
+esac
+`)
+	}
+	write(t, filepath.Join(r.root, "etc", "init.d", "buketmatik"), "#!/bin/sh\necho \"init $*\" >> \"$FAKELOG\"\n")
 
 	r.fake("id", `echo "${FAKE_UID:-0}"`)
 	r.fake("uname", `echo "`+machine+`"`)
@@ -112,24 +127,31 @@ func newReceiver(t *testing.T, shell []string, machine string, commands ...strin
 	return r
 }
 
+// unpack puts the program in place, as another file than the one before.
+// FAKE_FAIL=other: an error all the same, about another package.
+const unpack = `[ "${FAKE_FAIL:-other}" = other ] || exit 1
+	[ ! -e "$FAKE_ROOT/etc/buketmatik/config.xml" ] || echo "first start with $(cat "$FAKE_ROOT/etc/buketmatik/config.xml")" >> "$FAKELOG"
+	mkdir -p "$FAKE_ROOT/etc/buketmatik"
+	echo secret > "$FAKE_ROOT/etc/buketmatik/web-password"
+	cp "$file" "$FAKE_ROOT/installed"
+	cp "$FAKE_ROOT/program" "$FAKE_ROOT/usr/bin/buketmatik.new"
+	mv "$FAKE_ROOT/usr/bin/buketmatik.new" "$FAKE_ROOT/usr/bin/buketmatik"
+	[ -z "$FAKE_FAIL" ] || exit 1`
+
 // fakes of the package managers and downloaders. FAKE_* variables choose
 // their behaviour; installing creates the web password like the service.
 var fakes = map[string]string{
 	"opkg": `case "$1" in
 install)
-	[ -z "$FAKE_FAIL" ] || exit 1
-	mkdir -p "$FAKE_ROOT/etc/buketmatik"
-	echo secret > "$FAKE_ROOT/etc/buketmatik/web-password"
-	cp "$3" "$FAKE_ROOT/installed"
+	for file; do :; done
+	` + unpack + `
 	;;
 esac`,
 	"dpkg": `case "$1" in
 --print-architecture) echo "$FAKE_DPKG_ARCH" ;;
 -i)
-	[ -z "$FAKE_FAIL" ] || exit 1
-	mkdir -p "$FAKE_ROOT/etc/buketmatik"
-	echo secret > "$FAKE_ROOT/etc/buketmatik/web-password"
-	cp "$2" "$FAKE_ROOT/installed"
+	file=$2
+	` + unpack + `
 	;;
 esac`,
 	"apt-get": ``,
@@ -206,13 +228,14 @@ func (r *receiver) run(args ...string) (string, []string, error) {
 	}
 	text = strings.Replace(text, systemPath, `PATH="`+shPath(r.bin)+":"+shPath(r.tools)+`"`, 1)
 	root := shPath(r.root)
-	text = strings.NewReplacer("/etc/buketmatik", root+"/etc/buketmatik", "/usr/bin/buketmatik", root+"/usr/bin/buketmatik").Replace(text)
+	text = strings.NewReplacer("/etc/buketmatik", root+"/etc/buketmatik", "/etc/enigma2", root+"/etc/enigma2", "/etc/init.d", root+"/etc/init.d",
+		"/usr/bin/buketmatik", root+"/usr/bin/buketmatik", "/tmp/buketmatik.log", root+"/buketmatik.log").Replace(text)
 	script := filepath.Join(r.t.TempDir(), "installer.sh")
 	write(r.t, script, text)
 	os.WriteFile(r.log, nil, 0o644)
 	cmd := exec.Command(r.shell[0], append(append(r.shell[1:], shPath(script)), args...)...)
 	cmd.Env = append(os.Environ(), "FAKELOG="+shPath(r.log), "FAKE_ROOT="+root, "FAKE_RELEASE="+shPath(r.release),
-		"TMPDIR="+shPath(r.tmp), "BUKETMATIK_VERSION=", "BUKETMATIK_BASE_URL=")
+		"TMPDIR="+shPath(r.tmp), "BUKETMATIK_VERSION=", "BUKETMATIK_BASE_URL=", "BUKETMATIK_CONFIG=")
 	cmd.Env = append(cmd.Env, r.env...)
 	out, err := cmd.CombinedOutput()
 	calls, _ := os.ReadFile(r.log)
@@ -234,6 +257,11 @@ func called(calls []string, prefix, suffix string) bool {
 		}
 	}
 	return false
+}
+
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
 
 func (r *receiver) cleanedUp() bool {
@@ -260,7 +288,6 @@ func TestInstallPicksThePackage(t *testing.T) {
 		}{
 			{"mips", "", []string{"opkg", "curl", "wget"}, "buketmatik_mipsel.ipk"},
 			{"armv7l", "", []string{"opkg", "wget"}, "buketmatik_armv7.ipk"},
-			{"armv6l", "", []string{"opkg", "wget"}, "buketmatik_armv7.ipk"},
 			{"armv8l", "", []string{"opkg", "curl"}, "buketmatik_armv7.ipk"},
 			{"aarch64", "", []string{"opkg", "curl"}, "buketmatik_aarch64.ipk"},
 			{"mips", "mipsel", []string{"dpkg", "apt-get", "curl"}, "buketmatik_mipsel.deb"},
@@ -295,7 +322,7 @@ func TestInstallPicksThePackage(t *testing.T) {
 				} else if !called(calls, "dpkg -i ", "/"+tt.want) || called(calls, "apt-get", "") {
 					t.Errorf("dpkg calls: %q", calls)
 				}
-				for _, want := range []string{"Checksum OK", "http://192.168.1.50:8088", "/etc/buketmatik/web-password", "BuketMatik 1.0.0 is installed"} {
+				for _, want := range []string{"Checksum OK", "http://192.168.1.50:8090\n", "admin\n", "secret\n", "BuketMatik 1.1.0 is installed and running"} {
 					if !strings.Contains(out, want) {
 						t.Errorf("output lacks %q:\n%s", want, out)
 					}
@@ -354,13 +381,13 @@ func TestBusyboxWgetWithoutTLSIsExplained(t *testing.T) {
 		if err == nil || r.installed() != "" {
 			t.Fatalf("%v: installed without a download: %v\n%s", sh, err, out)
 		}
-		for _, want := range []string{"cannot open", "opkg update && opkg install wget", "opkg install /tmp/buketmatik_mipsel.ipk",
+		for _, want := range []string{"cannot open https://", "opkg update && opkg install wget", "opkg install /tmp/buketmatik_mipsel.ipk",
 			"https://github.com/mtanirkan50/buketmatik/releases/latest"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v: explanation lacks %q:\n%s", sh, want, out)
 			}
 		}
-		if called(calls, "wget -q --no-check-certificate", "") {
+		if called(calls, "wget -q --no-check-certificate ", "") {
 			t.Errorf("%v: retried a downloader without TLS: %q", sh, calls)
 		}
 		if !r.cleanedUp() {
@@ -391,12 +418,16 @@ func TestRefusals(t *testing.T) {
 	}{
 		{"not root", "mips", []string{"opkg", "curl"}, []string{"FAKE_UID=1000"}, "as root"},
 		{"PC", "x86_64", []string{"opkg", "curl"}, nil, "x86_64) is not supported"},
+		{"old ARM", "armv6l", []string{"opkg", "curl"}, nil, "armv6l) is not supported"},
 		{"no package manager", "mips", []string{"curl"}, nil, "neither opkg nor dpkg"},
 		{"no downloader", "mips", []string{"opkg"}, nil, "Neither curl nor wget"},
 		{"offline", "mips", []string{"opkg", "curl"}, []string{"FAKE_CURL=down"}, "Could not resolve host"},
 		{"other dpkg architecture", "aarch64", []string{"dpkg", "curl"}, []string{"FAKE_DPKG_ARCH=powerpc"}, "dpkg architecture powerpc is not supported"},
 		{"error page", "mips", []string{"opkg", "wget"}, []string{"FAKE_WGET=html"}, "not a package"},
 		{"opkg fails", "mips", []string{"opkg", "curl"}, []string{"FAKE_FAIL=1"}, "opkg could not install"},
+		{"service does not answer", "mips", []string{"opkg", "curl"}, []string{"FAKE_SILENT=1"}, "does not answer"},
+		{"no settings file", "mips", []string{"opkg", "curl"}, []string{"BUKETMATIK_CONFIG=/nonexistent/config.xml"}, "not a BuketMatik settings file"},
+		{"other file as settings", "mips", []string{"opkg", "curl"}, []string{"BUKETMATIK_CONFIG=https://example.com/SHA256SUMS"}, "not a BuketMatik settings file"},
 		{"missing release asset", "mips", []string{"opkg", "curl"}, []string{"BUKETMATIK_VERSION=0.0.1-missing", "FAKE_RELEASE=/nonexistent"}, "404"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -406,7 +437,7 @@ func TestRefusals(t *testing.T) {
 			if err == nil || !strings.Contains(out, tt.want) {
 				t.Fatalf("error %v, output lacks %q:\n%s\n%q", err, tt.want, out, calls)
 			}
-			if tt.name != "opkg fails" && (called(calls, "opkg install", "") || called(calls, "dpkg -i", "")) {
+			if tt.name != "opkg fails" && tt.name != "service does not answer" && (called(calls, "opkg install", "") || called(calls, "dpkg -i", "")) {
 				t.Errorf("installed anyway: %q", calls)
 			}
 		})
@@ -428,12 +459,139 @@ func TestDamagedDownloadIsRefused(t *testing.T) {
 	}
 }
 
-func TestDpkgFailureRunsAptGetFix(t *testing.T) {
+// The package has no dependencies, so "apt-get -f install" could only do
+// something about other packages, even remove them.
+func TestDpkgFailureLeavesOtherPackagesAlone(t *testing.T) {
 	r := newReceiver(t, shells(t)[0], "aarch64", "dpkg", "apt-get", "curl")
 	r.env = []string{"FAKE_DPKG_ARCH=arm64", "FAKE_FAIL=1"}
 	out, calls, err := r.run()
-	if err != nil || !called(calls, "apt-get -f -y install", "") {
-		t.Fatalf("apt-get fix: %v %q\n%s", err, calls, out)
+	if err == nil || !strings.Contains(out, "dpkg could not install") || called(calls, "apt-get", "") {
+		t.Fatalf("%v %q\n%s", err, calls, out)
+	}
+}
+
+// opkg reports another package's problem, but BuketMatik is installed.
+func TestErrorAboutAnotherPackage(t *testing.T) {
+	for _, sh := range shells(t) {
+		for _, first := range []bool{true, false} {
+			r := newReceiver(t, sh, "mips", "opkg", "curl")
+			if first {
+				os.Remove(filepath.Join(r.root, "usr", "bin", "buketmatik"))
+			}
+			r.env = []string{"FAKE_FAIL=other"}
+			out, calls, err := r.run()
+			if err != nil || !strings.Contains(out, "BuketMatik 1.1.0 is installed and running") {
+				t.Errorf("%v, first installation %v: %v %q\n%s", sh, first, err, calls, out)
+			}
+			if hint := strings.Contains(out, "Restart the TV's interface"); hint == first {
+				t.Errorf("%v, first installation %v: hint about the TV's interface %v", sh, first, hint)
+			}
+		}
+	}
+}
+
+// Python stands in on images whose curl and wget have no TLS or are missing.
+func TestPythonDownloads(t *testing.T) {
+	r := newReceiver(t, shells(t)[0], "mips", "opkg", "wget")
+	r.fake("python3", `cat > /dev/null; cat "$FAKE_RELEASE/${2##*/}" > "$3"`)
+	r.env = []string{"FAKE_WGET=notls"}
+	out, calls, err := r.run()
+	if err != nil || r.installed() != "buketmatik_mipsel.ipk" || !called(calls, "python3 - https://github.com/", "buketmatik_mipsel.ipk ") {
+		t.Fatalf("%v %q\n%s", err, calls, out)
+	}
+	if !strings.Contains(out, "Checksum OK") {
+		t.Errorf("not checked:\n%s", out)
+	}
+}
+
+// The real Python code against a server, with every Python here.
+func TestPythonDownloadCode(t *testing.T) {
+	text := installer(t)
+	start := strings.Index(text, "<<'PYTHON'\n")
+	end := strings.Index(text, "\nPYTHON\n")
+	if start < 0 || end < start {
+		t.Fatal("no Python code in installer.sh")
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir("testdata")))
+	defer srv.Close()
+	tried := false
+	for _, python := range []string{"python3", "python", "python2"} {
+		if err := exec.Command(python, "-c", "import ssl").Run(); err != nil {
+			continue // none, or the Windows store's placeholder
+		}
+		tried = true
+		file := filepath.Join(t.TempDir(), "out")
+		for _, insecure := range []string{"", "insecure"} {
+			cmd := exec.Command(python, "-", srv.URL+"/hello.txt", file, insecure)
+			cmd.Stdin = strings.NewReader(text[start+len("<<'PYTHON'\n") : end+1])
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%s %q: %v\n%s", python, insecure, err, out)
+			}
+			if b, _ := os.ReadFile(file); string(b) != "hello\n" {
+				t.Errorf("%s %q: got %q", python, insecure, b)
+			}
+		}
+	}
+	if !tried {
+		t.Skip("no Python")
+	}
+}
+
+// A settings file is in place, readable for root only, before the service
+// starts for the first time. In an update the old service never sees it.
+func TestSettingsFile(t *testing.T) {
+	for _, sh := range shells(t) {
+		r := newReceiver(t, sh, "mips", "opkg", "curl")
+		os.Remove(filepath.Join(r.root, "usr", "bin", "buketmatik"))
+		file := filepath.Join(t.TempDir(), "my config.xml")
+		write(t, file, "<config><language>tr</language></config>\n")
+		out, calls, err := r.run("--config", shPath(file))
+		kept := filepath.Join(r.root, "etc", "buketmatik", "config.xml")
+		if b, _ := os.ReadFile(kept); err != nil || !strings.Contains(string(b), "<language>tr") {
+			t.Fatalf("%v: %v %q\n%s", sh, err, b, out)
+		}
+		if !called(calls, "first start with", "<language>tr</language></config>") || called(calls, "init ", "") {
+			t.Errorf("%v: first installation: %q", sh, calls)
+		}
+		if st, _ := os.Stat(kept); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+			t.Errorf("mode %v", st.Mode())
+		}
+		// An address, and the file that was there is kept.
+		write(t, filepath.Join(r.release, "mine.xml"), "<config><language>de</language></config>\n")
+		out, calls, err = r.run("install", "--config=https://example.com/mine.xml")
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", sh, err, out)
+		}
+		if called(calls, "first start with", "<language>de</language></config>") || !called(calls, "init restart", "") {
+			t.Errorf("%v: update: %q", sh, calls)
+		}
+		now, _ := os.ReadFile(kept)
+		old, _ := os.ReadFile(kept + ".old")
+		if !strings.Contains(string(now), "<language>de") || !strings.Contains(string(old), "<language>tr") {
+			t.Errorf("%v: now %q, before %q", sh, now, old)
+		}
+	}
+}
+
+func TestReport(t *testing.T) {
+	sh := shells(t)[0]
+	// The own password is not printed; the texts follow the TV's language.
+	r := newReceiver(t, sh, "mips", "opkg", "curl")
+	write(t, filepath.Join(r.root, "etc", "buketmatik", "web-password.own"), "")
+	write(t, filepath.Join(r.root, "etc", "enigma2", "settings"), "config.osd.language=tr_TR\n")
+	out, _, err := r.run()
+	if err != nil || strings.Contains(out, "secret") || !strings.Contains(out, "sizin belirlediğiniz") || !strings.Contains(out, "http://192.168.1.50:8090") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	// Release 1.0.1 has no -ping.
+	r = newReceiver(t, sh, "mips", "opkg", "curl")
+	r.env = []string{"FAKE_OLD=1", "BUKETMATIK_VERSION=1.0.1"}
+	out, calls, err := r.run()
+	if err != nil || !strings.Contains(out, "BuketMatik 1.0.1 is installed") || !strings.Contains(out, "http://192.168.1.50:8088") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if !called(calls, "opkg install --force-reinstall --force-downgrade ", ".ipk") {
+		t.Errorf("an older version on request: %q", calls)
 	}
 }
 
@@ -448,6 +606,14 @@ func TestUninstall(t *testing.T) {
 		out, calls, err = r.run("remove")
 		if err != nil || !called(calls, "dpkg -r enigma2-plugin-extensions-buketmatik", "") {
 			t.Errorf("%v dpkg: %v %q\n%s", sh, err, calls, out)
+		}
+		data := filepath.Join(r.root, "etc", "buketmatik")
+		write(t, filepath.Join(data, "state.json"), "{}")
+		if r.run("uninstall"); !exists(data) {
+			t.Error("the settings are gone")
+		}
+		if out, calls, err = r.run("uninstall", "--purge"); err != nil || exists(data) || !called(calls, "dpkg -P ", "buketmatik") {
+			t.Errorf("%v purge: %v %q\n%s", sh, err, calls, out)
 		}
 	}
 }

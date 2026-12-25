@@ -31,7 +31,7 @@ RATING_LABEL = {"imdb": "IMDb", "kinopoisk": "KP", "tmdb": "TMDB"}
 
 
 def move(screen, skin, name, x, y):
-    screen[name].instance.move(ePoint(skin.px(x), skin.px(y)))
+    screen[name].instance.move(ePoint(*skin.point(x, y)))
 
 
 def color(screen, name, hex_value):
@@ -791,6 +791,7 @@ class OverlayMenu(object):
     """
     ROWS = 6
     X, Y, W = 640, 300, 640
+    PARTS = ("om_panel_line", "om_panel", "om_title", "om_sub", "om_pill", "om_hint")
 
     def __init__(self, screen, skin):
         self.screen, self.s = screen, skin
@@ -798,7 +799,7 @@ class OverlayMenu(object):
         self.focus = 0
         self.top = 0
         self.callback = None
-        for name in ("om_panel", "om_title", "om_sub", "om_pill", "om_hint"):
+        for name in self.PARTS:
             screen[name] = Label("")
         for i in range(self.ROWS):
             screen["om_row_%d" % i] = Label("")
@@ -808,15 +809,14 @@ class OverlayMenu(object):
     def skin(cls, s):
         x, y, w = cls.X, cls.Y, cls.W
         h = 140 + cls.ROWS * 66 + 70
-        out = ['<widget name="om_panel" position="%s" size="%s" backgroundColor="%s" borderWidth="%d" borderColor="%s" zPosition="9" />'
-               % (s.pos(x, y), s.size(w, h), T.RAIL, max(1, s.px(2)), T.LINE),
-               s.label("om_title", x + 40, y + 28, w - 80, 48, 34, T.TEXT, semi=True, bg=T.RAIL, z=10),
-               s.label("om_sub", x + 40, y + 78, w - 80, 30, 22, T.MUTED, bg=T.RAIL, z=10),
-               s.label("om_pill", x + 32, y + 130, w - 64, 60, bg=T.ACCENT, z=10)]
+        out = s.frame("om_panel", x, y, w, h, z=9)
+        out += [s.label("om_title", x + 40, y + 28, w - 80, 48, 34, T.TEXT, semi=True, bg=T.RAIL, z=11),
+                s.label("om_sub", x + 40, y + 78, w - 80, 30, 22, T.MUTED, bg=T.RAIL, z=11),
+                s.label("om_pill", x + 32, y + 130, w - 64, 60, bg=T.ACCENT, z=11)]
         for i in range(cls.ROWS):
-            out.append(s.label("om_row_%d" % i, x + 56, y + 130 + i * 66, w - 112, 60, 28, T.TEXT, z=11))
-            out.append(s.label("om_det_%d" % i, x + w - 276, y + 130 + i * 66, 220, 60, 22, T.MUTED, halign="right", z=11))
-        out.append(s.label("om_hint", x + 40, y + h - 56, w - 80, 30, 22, T.MUTED, bg=T.RAIL, z=10))
+            out.append(s.label("om_row_%d" % i, x + 56, y + 130 + i * 66, w - 112, 60, 28, T.TEXT, z=12))
+            out.append(s.label("om_det_%d" % i, x + w - 276, y + 130 + i * 66, 220, 60, 22, T.MUTED, halign="right", z=12))
+        out.append(s.label("om_hint", x + 40, y + h - 56, w - 80, 30, 22, T.MUTED, bg=T.RAIL, z=11))
         return out
 
     def is_open(self):
@@ -834,9 +834,10 @@ class OverlayMenu(object):
         # The panel fits the choice: four orders need no empty rows.
         rows = min(self.ROWS, len(options))
         height = 140 + rows * 66 + 70
-        sc["om_panel"].instance.resize(eSize(self.s.px(self.W), self.s.px(height)))
+        sc["om_panel_line"].instance.resize(eSize(self.s.px(self.W), self.s.px(height)))
+        sc["om_panel"].instance.resize(eSize(self.s.px(self.W - 4), self.s.px(height - 4)))
         move(sc, self.s, "om_hint", self.X + 40, self.Y + height - 56)
-        for name in ("om_panel", "om_title", "om_sub", "om_pill", "om_hint"):
+        for name in self.PARTS:
             sc[name].show()
         self.render()
 
@@ -871,7 +872,7 @@ class OverlayMenu(object):
         callback, option = self.callback, self.options[self.focus] if choose and self.options else None
         self.callback = None
         sc = self.screen
-        for name in ("om_panel", "om_title", "om_sub", "om_pill", "om_hint"):
+        for name in self.PARTS:
             sc[name].hide()
         for i in range(self.ROWS):
             sc["om_row_%d" % i].hide()

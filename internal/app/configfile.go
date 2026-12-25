@@ -59,9 +59,7 @@ func (a *App) LoadConfigFile(data []byte) error {
 		if ctx == nil {
 			ctx = context.Background()
 		}
-		for _, id := range ids {
-			a.RefreshSource(ctx, id)
-		}
+		a.refreshOrRetry(ctx, ids)
 		a.applyIfDirty(ctx)
 	}()
 	return nil
@@ -77,13 +75,8 @@ func checkProvision(cfg ProvisionConfig) error {
 			return fmt.Errorf("%s: %w", strings.TrimSpace(s.Name), err)
 		}
 	}
-	if n, set, err := intSetting(cfg.StreamType); err != nil || (set && n != 4097 && n != 5001 && n != 5002) {
-		return errors.New("<streamtype> must be 4097, 5001 or 5002")
-	}
-	if n, set, err := intSetting(cfg.RefreshHour); err != nil || (set && (n < -1 || n > 23)) {
-		return errors.New("<refreshhour> must be -1 or 0..23")
-	}
-	return nil
+	_, err := provisionSettings(DefaultSettings(), cfg)
+	return err
 }
 
 var (
@@ -190,11 +183,18 @@ func (a *App) ExportConfig() []byte {
 		return "0"
 	}
 	cfg := ProvisionConfig{
-		Language:    "auto",
-		StreamType:  strconv.Itoa(s.ServiceType),
-		RefreshHour: strconv.Itoa(s.RefreshHour),
-		BouquetTop:  bit(s.BouquetsOnTop),
-		Picons:      bit(s.Picons),
+		Language:     "auto",
+		StreamType:   strconv.Itoa(s.ServiceType),
+		RefreshHour:  strconv.Itoa(s.RefreshHour),
+		BouquetTop:   bit(s.BouquetsOnTop),
+		Picons:       bit(s.Picons),
+		EPGDays:      strconv.Itoa(s.EPGDays),
+		StreamFormat: s.StreamFormat,
+		InsecureTLS:  bit(s.InsecureTLS),
+		AutoUpdate:   s.AutoUpdate,
+	}
+	if s.UserAgent != DefaultUserAgent {
+		cfg.UserAgent = s.UserAgent
 	}
 	if o := i18n.Override(); o != "" {
 		cfg.Language = o

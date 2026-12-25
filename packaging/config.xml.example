@@ -1,39 +1,60 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   BuketMatik config.xml
-  Copy to /etc/buketmatik/config.xml (FTP/SCP or inside your image).
-  BuketMatik reads it at start and within 30 seconds after every change:
-  it adds the suppliers, refreshes them, builds the bouquets and sends them
-  to the TV by itself. Changes made later on the tablet stay until this file
-  changes again.
+  Copy it to /etc/buketmatik/config.xml, or import it in the web interface
+  (Settings, Settings file), or put it on a USB stick as
+  buketmatik-config.xml. BuketMatik adds the suppliers, loads them, builds
+  the bouquets and sends them to the TV by itself. The file is read again
+  within 30 seconds after every change; what is changed in the web interface
+  stays until then. A setting that is left out stays as it is.
 
-  Bu dosyayi /etc/buketmatik/config.xml olarak kopyalayin. BuketMatik
-  acilista ve dosya her degistiginde (30 sn icinde) okur: saglayicilari
-  ekler, kanallari ceker, buketleri olusturur ve TV'ye kendisi gonderir.
+  Bu dosyayi /etc/buketmatik/config.xml olarak kopyalayin, web arayuzunde
+  (Ayarlar, Ayar dosyasi) ice aktarin veya buketmatik-config.xml adiyla USB
+  bellege koyun. BuketMatik saglayicilari ekler, kanallari ceker, buketleri
+  olusturur ve TV'ye kendisi gonderir.
 
-  Diese Datei als /etc/buketmatik/config.xml ablegen. BuketMatik liest sie
-  beim Start und innerhalb von 30 s nach jeder Aenderung, legt die Anbieter
-  an, erstellt die Bouquets und sendet sie selbst an den Fernseher.
+  Diese Datei als /etc/buketmatik/config.xml ablegen, in der Weboberflaeche
+  importieren (Einstellungen, Einstellungsdatei) oder als
+  buketmatik-config.xml auf einen USB-Stick legen. BuketMatik legt die
+  Anbieter an, laedt die Sender, erstellt die Bouquets und sendet sie selbst
+  an den Fernseher.
 -->
 <config>
   <!-- auto = receiver menu language / alici menu dili / Menuesprache; or tr, de, en -->
   <language>auto</language>
 
-  <!-- 4097 GStreamer (default), 5001 gstplayer, 5002 exteplayer3 (needs ServiceApp) -->
-  <streamtype>5002</streamtype>
+  <!-- player: 4097 = the image's own (GStreamer), 5001 = ServiceApp gstplayer,
+       5002 = ServiceApp exteplayer3, 1 = like satellite (MPEG-TS only) -->
+  <streamtype>4097</streamtype>
+
+  <!-- Xtream accounts: ts or m3u8 (HLS) -->
+  <streamformat>ts</streamformat>
 
   <!-- hour of the nightly refresh, -1 = off / gece guncelleme saati / naechtliche Aktualisierung -->
   <refreshhour>4</refreshhour>
 
   <!-- 1 = IPTV bouquets above the satellite bouquets, 0 = below -->
-  <bouquettop>0</bouquettop>
+  <bouquettop>1</bouquettop>
 
   <!-- 1 = channel logos as picons / kanal logolari / Senderlogos -->
   <picons>1</picons>
 
+  <!-- days of the programme guide, 1 to 14 / yayin akisi gun sayisi / Tage im Programmfuehrer -->
+  <epgdays>5</epgdays>
+
+  <!-- new versions: notify, install (at night, by itself) or off -->
+  <autoupdate>notify</autoupdate>
+
+  <!-- only when a provider refuses the playlist or the guide:
+  <useragent>VLC/3.0.20 LibVLC/3.0.20</useragent>
+       only when its https certificate is broken:
+  <insecuretls>1</insecuretls>
+  -->
+
   <!-- Stalker / Ministra portal (MAG). One <supplier> per portal or account. -->
   <supplier>
     <name>My IPTV</name>
+    <!-- 0 = remove this supplier and its bouquets -->
     <enabled>1</enabled>
     <type>stalker</type>
     <portal><![CDATA[http://portal.example.com/c/]]></portal>

@@ -11,6 +11,7 @@ import (
 
 	"buketmatik/internal/epg"
 	"buketmatik/internal/fetch"
+	"buketmatik/internal/i18n"
 	"buketmatik/internal/playlist"
 	"buketmatik/internal/stalker"
 )
@@ -69,6 +70,7 @@ func (a *App) fetchStalker(ctx context.Context, src Source) (playlist.Result, er
 		return playlist.Result{}, ErrNotFound
 	}
 	c := a.stalkerClient(cur, a.st.Settings)
+	before := len(a.channels[src.ID])
 	a.mu.Unlock()
 
 	genres, err := c.Genres(ctx)
@@ -82,6 +84,10 @@ func (a *App) fetchStalker(ctx context.Context, src Source) (playlist.Result, er
 	chans, err := c.Channels(ctx, genres)
 	if err != nil {
 		return playlist.Result{}, err
+	}
+	if len(chans) == 0 && before > 0 {
+		// How a portal with a problem answers: the lists on the TV stay.
+		return playlist.Result{}, i18n.Error("The portal sent no channels")
 	}
 	res := playlist.Result{Channels: make([]playlist.Channel, 0, len(chans))}
 	for _, ch := range chans {
@@ -122,7 +128,7 @@ func (a *App) ResolveStalker(ctx context.Context, sourceID, channelID string) (s
 // stalkerGuide writes the portal's own programme guide for the wanted
 // channels: the bulk get_epg_info first, get_short_epg for the few channels
 // a portal leaves out of it.
-func (a *App) stalkerGuide(ctx context.Context, sourceID, prefix string, wants []epg.Want, w io.Writer,
+func (a *App) stalkerGuide(ctx context.Context, sourceID, prefix string, wants []epg.Want, w io.Writer, until time.Time,
 	mapping map[string][]string, matched map[string]bool) (int, error) {
 	a.mu.Lock()
 	src := a.source(sourceID)
@@ -155,7 +161,7 @@ func (a *App) stalkerGuide(ctx context.Context, sourceID, prefix string, wants [
 		}
 		epg.WriteChannel(w, oid, name)
 		for _, p := range progs {
-			if p.Stop.Add(want.Shift).Before(cutoff) {
+			if p.Stop.Add(want.Shift).Before(cutoff) || !until.IsZero() && p.Start.Add(want.Shift).After(until) {
 				continue
 			}
 			epg.WriteProgramme(w, oid, p.Start.Add(want.Shift), p.Stop.Add(want.Shift), p.Title, p.Desc)

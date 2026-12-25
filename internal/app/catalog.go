@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
 	"buketmatik/internal/stalker"
 )
 
@@ -439,7 +440,8 @@ func (a *App) CatalogPlayEntry(ctx context.Context, id, key, entry string) (Cata
 		if ch == nil {
 			return CatalogPlayback{}, ErrCatalogExpired
 		}
-		return CatalogPlayback{URL: ch.URL, Name: ch.Name, ServiceType: serviceType, Headers: map[string]string{}}, nil
+		u, headers := playlist.SplitHeaders(ch.URL)
+		return CatalogPlayback{URL: u, Name: ch.Name, ServiceType: serviceType, Headers: headers}, nil
 	}
 	a.mu.Unlock()
 	if !ok {

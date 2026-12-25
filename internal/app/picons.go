@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -54,6 +55,14 @@ func (a *App) piconDir(s Settings) string {
 	if s.PiconDir != "" {
 		return s.PiconDir
 	}
+	// The plugin knows where this image's skins look; without its word the
+	// usual places are searched.
+	a.mu.Lock()
+	told := a.st.PiconDirs
+	a.mu.Unlock()
+	if len(told) > 0 {
+		return picon.DetectDir(told)
+	}
 	cands := a.cfg.PiconCandidates
 	if len(cands) == 0 {
 		cands = picon.Candidates
@@ -97,15 +106,7 @@ func (a *App) SyncPicons(ctx context.Context, force bool) error {
 	}
 	if !s.Picons {
 		a.mu.Unlock()
-		// Turned off: take our picons away, leave everyone else's.
-		m := a.loadManifest()
-		for f := range m.Files {
-			os.Remove(filepath.Join(m.Dir, f))
-		}
-		if len(m.Files) > 0 {
-			data, _ := json.Marshal(piconManifest{Dir: m.Dir, Files: map[string]string{}})
-			enigma.WriteFileAtomic(a.manifestPath(), data)
-		}
+		a.removePicons()
 		a.mu.Lock()
 		a.st.Picons = PiconStatus{}
 		a.save()
@@ -133,11 +134,52 @@ func (a *App) SyncPicons(ctx context.Context, force bool) error {
 	return err
 }
 
+// removePicons takes our picons away and leaves everyone else's.
+func (a *App) removePicons() {
+	m := a.loadManifest()
+	for f := range m.Files {
+		os.Remove(filepath.Join(m.Dir, f))
+	}
+	if len(m.Files) > 0 {
+		data, _ := json.Marshal(piconManifest{Dir: m.Dir, Files: map[string]string{}})
+		enigma.WriteFileAtomic(a.manifestPath(), data)
+	}
+}
+
+// piconBytes is what a logo takes on average, for the look at the space.
+const piconBytes = 12 << 10
+
 func (a *App) syncPicons(ctx context.Context, dir string, jobs []piconJob, force bool, s Settings, status *PiconStatus) error {
+	m := a.loadManifest()
+	if m.Dir != "" && m.Dir != dir && len(m.Files) > 0 && !force && s.PiconDir == "" {
+		// The stick or disk with the logos is not there right now (or not
+		// yet, after a start). Loading them all again onto the flash would
+		// fill it, only to move back the next night.
+		if _, err := os.Stat(m.Dir); err != nil {
+			status.Dir = m.Dir
+			return errors.New(i18n.T("The channel logos are in %s, which is not connected right now", m.Dir))
+		}
+	}
+	missing := 0
+	for _, j := range jobs {
+		if m.Dir != dir || m.Files[j.file] != j.url {
+			missing++
+		}
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf(i18n.T("The channel logo folder %s is not available: %w"), dir, err)
 	}
-	m := a.loadManifest()
+	if err := checkRoom(dir, int64(missing)*piconBytes); err != nil {
+		return err
+	}
+	if found, _ := filepath.Glob(filepath.Join(dir, "*.png")); len(found) == 0 && len(jobs) > 0 {
+		// Enigma2 only searches folders that had a picture when it started.
+		defer func() {
+			a.mu.Lock()
+			a.newPiconDir = status.Done > 0
+			a.mu.Unlock()
+		}()
+	}
 	if m.Dir != "" && m.Dir != dir {
 		// The picon folder moved (e.g. a USB stick with picons appeared):
 		// take ours out of the old one.

@@ -471,9 +471,9 @@ class ShellTest(ShellBase):
     def test_closing_releases_the_picture_decoder(self):
         s = self.open_movies()
         picload = s.images.picload
-        self.assertTrue(picload.PictureData.get(), "decoder connected while open")
+        self.assertTrue(picload.PictureData.handlers(), "decoder connected while open")
         s.close()
-        self.assertEqual(picload.PictureData.get(), [], "C++ signal must not keep the loader alive")
+        self.assertEqual(picload.PictureData.handlers(), [], "C++ signal must not keep the loader alive")
         self.assertIsNone(s.images.picload)
 
     def test_no_sources_open_settings(self):
@@ -488,11 +488,18 @@ class ShellTest(ShellBase):
         import ui_detail
         import ui_dialogs
         import ui_guide
-        for width in (1280, 1920):
-            harness.check_bounds(self.modules[0].build_skin(width)[1])
-            harness.check_bounds(ui_detail.build_skin(width, True)[1])
-            harness.check_bounds(ui_dialogs.about_skin(width)[1])
-            harness.check_bounds(ui_guide.build_skin(width, True)[1])
+        for width in (1280, 1920, 2560, 3840):
+            for skin, about in ((self.modules[0].build_skin(width)[1], False), (ui_detail.build_skin(width, True)[1], False),
+                                (ui_dialogs.about_skin(width)[1], True), (ui_guide.build_skin(width, True)[1], False)):
+                size = harness.check_bounds(skin)
+                if about:
+                    continue
+                self.assertEqual(size, (width, width * 9 // 16))
+                # Larger desktops: the picture stays in the middle.
+                margin = max(0, (width - 1920) // 2)
+                left = min(harness.xy(el.get("position"))[0] for el in harness.parse_skin(skin)[1])
+                right = max(harness.xy(el.get("position"))[0] + harness.xy(el.get("size"))[0] for el in harness.parse_skin(skin)[1])
+                self.assertTrue(margin <= left and right <= width - margin, (width, left, right))
 
 
 class ProgrammeTest(ShellBase):
@@ -1525,7 +1532,7 @@ class EpgKeyTest(Base):
         import plugin
         # The catalog's folder has no event info entry: Hotkey numbers
         # entries per folder, and buttons given to the catalog keep theirs.
-        self.assertEqual([p.where for p in plugin.Plugins()], ["pluginmenu", "extensionsmenu", "sessionstart", "sessionstart"])
+        self.assertNotIn("eventinfo", [p.where for p in plugin.Plugins()])
         epg_plugin = load_source("buketmatik_epg_plugin", os.path.join(harness.ROOT, "plugin", "BuketMatikEPG", "plugin.py"))
         entries = epg_plugin.Plugins()
         self.assertEqual([p.where for p in entries], ["eventinfo"])

@@ -10,11 +10,11 @@ import time
 
 try:  # Python 2
     from urllib import quote, urlencode
-    from urllib2 import HTTPError, Request, URLError, urlopen
+    from urllib2 import HTTPError, ProxyHandler, Request, URLError, build_opener
 except ImportError:  # Python 3
     from urllib.error import HTTPError, URLError
     from urllib.parse import quote, urlencode
-    from urllib.request import Request, urlopen
+    from urllib.request import ProxyHandler, Request, build_opener
 
 try:
     from .i18n import _
@@ -22,7 +22,23 @@ except (ImportError, ValueError):
     from i18n import _
 
 PY2 = sys.version_info[0] == 2
-BASE = "http://127.0.0.1:8088"
+BASE = None  # tests name another address
+PORT_FILE = "/etc/buketmatik/port"  # there when the service uses another port than 8088
+# The service is on this receiver: a proxy set for the internet has no part in it.
+urlopen = build_opener(ProxyHandler({})).open
+
+
+def base():
+    """The service's address."""
+    if BASE:
+        return BASE
+    port = 8088
+    try:
+        with open(PORT_FILE) as f:
+            port = int(f.read().strip())
+    except (IOError, OSError, ValueError):
+        pass
+    return "http://127.0.0.1:%d" % port
 
 
 def native(value):
@@ -61,7 +77,7 @@ def request_json(path, body=None, timeout=35, convert=True, method=None):
     a catalog page costs the GUI thread more than the few labels it shows.
     """
     data = None if body is None else json.dumps(body).encode("utf-8")
-    req = Request(BASE + path, data=data)
+    req = Request(base() + path, data=data)
     if method:
         req.get_method = lambda: method  # Python 2's Request has no method argument
     if data is not None:
@@ -92,7 +108,7 @@ def fetch(path, timeout=15):
 
 def fetch_sized(path, timeout=15):
     """Picture bytes and their size from the service's X-Image-* headers."""
-    resp = urlopen(Request(BASE + path), timeout=timeout)
+    resp = urlopen(Request(base() + path), timeout=timeout)
     try:
         info = resp.info()
         try:

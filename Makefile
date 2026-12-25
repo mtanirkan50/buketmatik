@@ -1,4 +1,4 @@
-VERSION ?= 1.0.1
+VERSION ?= 1.1.0
 # make deploy HOST=192.168.1.45 CPU=armv7
 HOST    ?=
 CPU     ?= mipsel
@@ -6,7 +6,10 @@ CPU     ?= mipsel
 SSH_OPTS ?= -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -o StrictHostKeyChecking=accept-new
 SHA256SUM ?= sha256sum
 
-LDFLAGS := -s -w -X main.version=$(VERSION)
+# When this source was committed: a receiver whose clock says an earlier
+# time has not set it yet.
+BUILD_DATE := $(or $(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null),$(shell date +%s))
+LDFLAGS := -s -w -X main.version=$(VERSION) -X main.buildDate=$(BUILD_DATE)
 
 # One static executable per CPU family; every image of that CPU runs it.
 # mipsel is soft-float, so it runs with and without an FPU. Old MIPS kernels
@@ -135,12 +138,18 @@ sim-stop:
 sim-reset: sim-stop
 	docker volume rm buketmatik-sim-data buketmatik-sim-e2 buketmatik-sim-epg buketmatik-sim-picon
 
-PLUGIN_UNIT_TESTS := test_lifecycle.py test_catalog.py test_ui_models.py test_shell.py test_bouquet.py test_reload.py test_i18n.py
+PLUGIN_UNIT_TESTS := test_lifecycle.py test_catalog.py test_ui_models.py test_shell.py test_bouquet.py test_link.py test_i18n.py
+
+# Whose Enigma2 the fakes follow, and the size of its screen.
+PLUGIN_IMAGES := oea:1920 dreamos:1280 vuplus:1280 oea:3840
 
 ## plugin-unit: Python tests without a running simulator (PYTHON=python2.7 for the old images)
 PYTHON ?= python3
 plugin-unit:
-	cd tools/plugin-harness && for t in $(PLUGIN_UNIT_TESTS); do PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$t || exit 1; done
+	cd tools/plugin-harness && for i in $(PLUGIN_IMAGES); do for t in $(PLUGIN_UNIT_TESTS); do \
+		echo "== $$i $$t"; \
+		IMAGE=$${i%:*} DESKTOP_WIDTH=$${i#*:} PYTHONDONTWRITEBYTECODE=1 $(PYTHON) $$t || exit 1; \
+	done; done
 
 ## plugin-test: Python 3 and 2.7 unit/API tests against the running `make sim`
 # Both run in the simulator's network, like the plugin on a receiver: the

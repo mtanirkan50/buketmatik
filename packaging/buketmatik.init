@@ -5,46 +5,109 @@
 # Required-Stop:
 # Default-Start:     2 3 4 5
 # Default-Stop:      0 1 6
-# Short-Description: BuketMatik — IPTV playlists for Enigma2
+# Short-Description: BuketMatik - IPTV playlists for Enigma2
 ### END INIT INFO
 
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
+SELF=/etc/init.d/buketmatik
 DAEMON=/usr/bin/buketmatik
+# The process of "keep", which starts the service again when it ends.
 PIDFILE=/var/run/buketmatik.pid
-LOG=/tmp/buketmatik.log
-ARGS="-listen :8088 -data /etc/buketmatik -log $LOG"
+# There while the service is stopped on purpose; the TV plugin, which also
+# looks after it, then leaves it alone.
+STOPPED=/var/run/buketmatik.stopped
+# The port is in /etc/buketmatik/port; without that file it is 8088.
+ARGS="-data /etc/buketmatik -log /tmp/buketmatik.log"
 UNIT=/lib/systemd/system/buketmatik.service
 
 # DreamOS runs the service with systemd (Debian package): this script then
-# only forwards, so the plugin's restart button and SSH users manage the
-# same process.
+# only forwards, so the plugin and SSH users manage the same process.
 if [ -f "$UNIT" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   case "$1" in
-    start|stop|restart|force-reload) exec systemctl "$1" buketmatik.service ;;
+    start|stop|restart|force-reload|status) exec systemctl "$1" buketmatik.service ;;
   esac
 fi
 
-case "$1" in
-  start)
-    echo "Starting buketmatik"
-    # Background work (EPG filtering, artwork, portal pages) must not take
-    # the single CPU from the Enigma2 interface or the stream player.
-    start-stop-daemon -S -b -m -N 10 -p "$PIDFILE" -x "$DAEMON" -- $ARGS
-    ;;
-  stop)
-    echo "Stopping buketmatik"
-    start-stop-daemon -K -p "$PIDFILE" -x "$DAEMON" 2>/dev/null
-    rm -f "$PIDFILE"
-    ;;
-  restart|force-reload)
-    "$0" stop
+# The service's process ids, found by its program file: also those of one
+# whose file an update has just replaced. Not by name: this script has the
+# same one.
+pids() {
+  ls -l /proc/[0-9]*/exe 2>/dev/null |
+    sed -n "s|.* /proc/\([0-9]*\)/exe -> $DAEMON\$|\1|p; s|.* /proc/\([0-9]*\)/exe -> $DAEMON (deleted)\$|\1|p"
+}
+
+uptime_seconds() {
+  read -r up rest </proc/uptime
+  echo "${up%%.*}"
+}
+
+start() {
+  rm -f "$STOPPED"
+  if [ -n "$(pids)" ]; then
+    echo "buketmatik is already running"
+    return 0
+  fi
+  echo "Starting buketmatik"
+  start-stop-daemon -S -b -x "$SELF" -- keep >/dev/null 2>&1 && return 0
+  # Images without that command: detached by hand.
+  (setsid "$SELF" keep || "$SELF" keep) </dev/null >/dev/null 2>&1 &
+}
+
+stop() {
+  echo "Stopping buketmatik"
+  mkdir -p /var/run
+  : >"$STOPPED"
+  rm -f "$PIDFILE"
+  # It writes its data first; the port must be free when this returns.
+  signal=TERM
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    found=$(pids)
+    [ -n "$found" ] || return 0
+    [ "$i" -lt 11 ] || signal=KILL
+    kill -"$signal" $found 2>/dev/null
     sleep 1
-    "$0" start
+  done
+}
+
+# keep runs until "stop", or until another start took over: whoever is in
+# the pid file is the one. A service that ends at once is tried less and
+# less often, at most every five minutes.
+keep() {
+  mkdir -p /var/run
+  echo $$ >"$PIDFILE"
+  pause=5
+  while [ "$(cat "$PIDFILE" 2>/dev/null)" = $$ ] && [ ! -e "$STOPPED" ] && [ -x "$DAEMON" ]; do
+    began=$(uptime_seconds)
+    "$DAEMON" $ARGS </dev/null >/dev/null 2>&1
+    if [ $(($(uptime_seconds) - began)) -ge 60 ]; then
+      pause=5
+    elif [ $pause -lt 300 ]; then
+      pause=$((pause * 2))
+    fi
+    sleep $pause
+  done
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  restart|force-reload)
+    stop
+    start
     ;;
+  status)
+    found=$(pids)
+    if [ -z "$found" ]; then
+      echo "buketmatik is not running"
+      exit 3
+    fi
+    echo "buketmatik is running:" $found
+    ;;
+  keep) keep ;;
   *)
-    echo "Usage: $0 {start|stop|restart}"
+    echo "Usage: $0 {start|stop|restart|status}"
     exit 1
     ;;
 esac

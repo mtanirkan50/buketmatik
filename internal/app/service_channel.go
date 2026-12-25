@@ -26,6 +26,7 @@ func (a *App) ChannelForService(ref string) (ServiceChannel, error) {
 	defer a.mu.Unlock()
 	var src *Source
 	var found *playlist.Channel
+	stream, _ := playlist.SplitHeaders(p.Stream)
 search:
 	for _, s := range a.st.Sources {
 		list := a.channels[s.ID]
@@ -39,7 +40,7 @@ search:
 			}
 			// Another plugin's line keeps the address as it is (Enigma2
 			// escapes '%'); ours only escaped ':', so Enigma2 decoded it.
-			if found == nil && (ch.URL == p.Stream || p.Ours && enigma.StreamPath(ch.URL) == p.Stream) {
+			if u, _ := playlist.SplitHeaders(ch.URL); found == nil && (u == stream || p.Ours && enigma.StreamPath(u) == stream) {
 				// An address match waits: our ids, if any, decide first.
 				src, found = s, ch
 				if !p.Ours {

@@ -76,7 +76,7 @@ func TestSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch := a.Channels(src.ID, "", "", 0).Items[0]
+	ch := a.Channels(src.ID, "", "", 0, 0).Items[0]
 	a.ModifyBouquet(a.st.Bouquets[0].ID, []ChannelRef{{Source: ch.Source, ID: ch.ID}}, nil)
 	a.mu.Lock()
 	a.source(src.ID).Error = "The server answered: 403"

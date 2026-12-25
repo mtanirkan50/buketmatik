@@ -34,7 +34,7 @@ func (a *App) stageUpload(id string, r io.Reader) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	n, err := io.Copy(f, io.LimitReader(r, MaxUpload+1))
+	n, err := io.Copy(newRoomWriter(f, filepath.Dir(path)), io.LimitReader(r, MaxUpload+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

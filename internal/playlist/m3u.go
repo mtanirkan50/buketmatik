@@ -80,7 +80,7 @@ func parseAttrs(s string) map[string]string {
 
 // parseExtinf reads an #EXTINF line; header holds the #EXTM3U attributes,
 // the playlist's defaults.
-func parseExtinf(line string, defaultShift float64, header map[string]string) Channel {
+func parseExtinf(line string, defaultShift float64, header map[string]string) (Channel, map[string]string) {
 	body := strings.TrimPrefix(line, "#EXTINF")
 	body = strings.TrimPrefix(body, ":")
 	// The display name follows the first comma that is not inside quotes.
@@ -109,7 +109,7 @@ func parseExtinf(line string, defaultShift float64, header map[string]string) Ch
 	if ch.TvgName == ch.Name {
 		ch.TvgName = ""
 	}
-	return ch
+	return ch, a
 }
 
 // isVOD filters out movies and series that some providers mix into the live
@@ -157,6 +157,7 @@ func ParseM3U(r io.Reader) (Result, error) {
 		sawEntries bool
 		shift      float64 // playlist-wide tvg-shift from the #EXTM3U header
 		header     = map[string]string{}
+		headers    []playerHeader // for the player, of the next address
 	)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -177,26 +178,30 @@ func ParseM3U(r io.Reader) (Result, error) {
 			res.EPGURLs = SplitURLs(strings.Join(urls, " "))
 			shift = parseShift(a["tvg-shift"])
 		case strings.HasPrefix(line, "#EXTINF"):
-			ch := parseExtinf(line, shift, header)
+			ch, attrs := parseExtinf(line, shift, header)
+			for _, name := range []string{"http-user-agent", "user-agent", "http-referrer", "http-origin"} {
+				headers = append(headers, playerHeader{name, attrs[name]})
+			}
 			pending = &ch
 			sawEntries = true
 		case strings.HasPrefix(line, "#EXTGRP:"):
 			extgrp = strings.TrimSpace(strings.TrimPrefix(line, "#EXTGRP:"))
 		case strings.HasPrefix(line, "#"):
+			headers = append(headers, optionHeaders(line)...)
 		default:
 			ch := Channel{}
 			if pending != nil {
 				ch = *pending
 			}
-			ch.URL = line
+			ch.URL = withHeaders(line, headers)
 			if ch.Group == "" {
 				ch.Group = extgrp
 			}
 			if ch.Name == "" {
 				ch.Name = line
 			}
-			pending, extgrp = nil, ""
-			if !strings.Contains(line, "://") || isVOD(line) {
+			pending, extgrp, headers = nil, "", nil
+			if !strings.Contains(line, "://") || isVOD(ch.URL) {
 				continue
 			}
 			ch.ID = ids.next(ch)

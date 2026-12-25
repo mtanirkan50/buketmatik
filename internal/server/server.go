@@ -33,9 +33,30 @@ func New(a *app.App, static fs.FS) http.Handler {
 	s.tmdbRoutes(mux)
 	s.configRoutes(mux)
 	s.reloadRoutes(mux)
+	s.pluginRoutes(mux)
+	s.systemRoutes(mux)
+	s.guideRoutes(mux)
 
+	// The page asks every few seconds; an unchanged state costs nothing.
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, a.View())
+		tag := a.ViewTag()
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		writeJSONCached(w, http.StatusOK, a.View())
+	})
+	mux.HandleFunc("GET /api/bouquets/{id}/channels", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if limit <= 0 || limit > 1000 {
+			limit = 200
+		}
+		v, err := a.BouquetChannels(r.PathValue("id"), max(offset, 0), limit)
+		reply(w, v, err)
 	})
 	// The interface language follows the receiver's menu language (or the
 	// <language> of config.xml); the page loads i18n/<lang>.json with it.
@@ -64,7 +85,13 @@ func New(a *app.App, static fs.FS) http.Handler {
 			return
 		}
 		size, _ := strconv.Atoi(r.URL.Query().Get("size"))
-		png, err := qrPNG(urls[0], size)
+		address := urls[0]
+		if token, ok := r.Context().Value(tokenKey{}).(string); ok {
+			// Shown on the TV by the plugin: whoever scans it is logged in.
+			// After the '#' the token stays in the browser and in no log.
+			address += "/login#" + token
+		}
+		png, err := qrPNG(address, size)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
@@ -134,16 +161,20 @@ func New(a *app.App, static fs.FS) http.Handler {
 	})
 	mux.HandleFunc("GET /api/channels", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
 		if limit <= 0 {
 			limit = 500
 		}
-		writeJSON(w, http.StatusOK, a.Channels(q.Get("source"), q.Get("group"), q.Get("q"), limit))
+		writeJSON(w, http.StatusOK, a.Channels(q.Get("source"), q.Get("group"), q.Get("q"), max(offset, 0), limit))
 	})
 
 	mux.HandleFunc("POST /api/bouquets", s.createBouquet)
 	mux.HandleFunc("PUT /api/bouquets/{id}", s.updateBouquet)
 	mux.HandleFunc("POST /api/bouquets/{id}/channels", s.modifyBouquet)
+	mux.HandleFunc("POST /api/bouquets/{id}/sort", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, a.SortBouquet(r.PathValue("id")))
+	})
 	mux.HandleFunc("DELETE /api/bouquets/{id}", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, a.DeleteBouquet(r.PathValue("id")))
 	})
@@ -170,10 +201,14 @@ func New(a *app.App, static fs.FS) http.Handler {
 		if !readJSON(w, r, &body) {
 			return
 		}
-		reply(w, nil, a.Zap(r.Context(), body.Source, body.ID))
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		reply(w, nil, a.Zap(ctx, body.Source, body.ID))
 	})
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		var body app.Settings
+		// Over the current ones: a page or script that does not know a newer
+		// setting must not switch it off.
+		body := a.Settings()
 		if !readJSON(w, r, &body) {
 			return
 		}
@@ -241,13 +276,32 @@ func (s *server) updateSource(w http.ResponseWriter, r *http.Request) {
 	reply(w, src, err)
 }
 
+// groupRef names all channels of a playlist's group.
+type groupRef struct {
+	Source string `json:"source"`
+	Name   string `json:"name"`
+}
+
 func (s *server) createBouquet(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name     string           `json:"name"`
 		Channels []app.ChannelRef `json:"channels"`
+		Group    *groupRef        `json:"group"`
+		From     string           `json:"from"` // a list to copy
 	}
 	if !readJSON(w, r, &body) {
 		return
+	}
+	switch {
+	case body.From != "":
+		refs, err := s.app.ListRefs(body.From)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		body.Channels = refs
+	case body.Group != nil:
+		body.Channels = s.app.GroupRefs(body.Group.Source, body.Group.Name)
 	}
 	b, err := s.app.CreateBouquet(body.Name, body.Channels)
 	reply(w, b, err)
@@ -265,9 +319,13 @@ func (s *server) modifyBouquet(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Add    []app.ChannelRef `json:"add"`
 		Remove []app.ChannelRef `json:"remove"`
+		Group  *groupRef        `json:"group"` // add all of it
 	}
 	if !readJSON(w, r, &body) {
 		return
+	}
+	if body.Group != nil {
+		body.Add = append(body.Add, s.app.GroupRefs(body.Group.Source, body.Group.Name)...)
 	}
 	reply(w, nil, s.app.ModifyBouquet(r.PathValue("id"), body.Add, body.Remove))
 }
@@ -276,10 +334,14 @@ func (s *server) modifyBouquet(w http.ResponseWriter, r *http.Request) {
 // must come before the "file" part, which is handed over without buffering
 // the whole playlist in the receiver's scarce RAM.
 func readUpload(w http.ResponseWriter, r *http.Request, handle func(filename string, f io.Reader, fields map[string]string) (any, error)) (any, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, app.MaxUpload+1<<20)
+	return readForm(w, r, app.MaxUpload, handle)
+}
+
+func readForm(w http.ResponseWriter, r *http.Request, limit int64, handle func(filename string, f io.Reader, fields map[string]string) (any, error)) (any, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, limit+1<<20)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, i18n.Error("A playlist file was expected")
+		return nil, i18n.Error("No file was chosen")
 	}
 	fields := map[string]string{}
 	for {
@@ -320,8 +382,16 @@ func reply(w http.ResponseWriter, v any, err error) {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	writeJSONCached(w, code, v)
+}
+
+// writeJSONCached lets the browser keep the answer and ask with its ETag.
+func writeJSONCached(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(v)
 }

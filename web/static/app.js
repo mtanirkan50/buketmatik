@@ -1,13 +1,35 @@
+import { guideUI } from './guide.js';
+import { libraryUI } from './library.js';
+import { listsUI } from './lists.js';
+import { programmeUI } from './programme.js';
 import { receiverUI } from './receiver.js';
+import { systemUI } from './system.js';
 
 // BuketMatik — tablet UI. Plain ES modules, no build step: the files are
-// embedded into the receiver-side binary as they are.
+// embedded into the receiver-side binary as they are. Old iPads and the
+// browsers of TVs load them too, so the code keeps to what browsers knew in
+// 2018 (web/browsers.test.mjs checks that).
+
+window.started = true; // index.html: this browser understands the page
 
 // ---------------------------------------------------------------- helpers
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+// Browsers from before 2020 lack it.
+if (!Element.prototype.replaceChildren) {
+  Element.prototype.replaceChildren = function replaceChildren(...nodes) {
+    while (this.firstChild) this.removeChild(this.firstChild);
+    this.append(...nodes);
+  };
+}
+
 const PROPS = new Set(['value', 'checked', 'selected', 'disabled', 'type']);
+
+function add(el, child) {
+  if (Array.isArray(child)) for (const c of child) add(el, c);
+  else if (child != null && child !== false) el.append(child instanceof Node ? child : String(child));
+}
 
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
@@ -18,10 +40,7 @@ function h(tag, props, ...children) {
     else if (PROPS.has(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of children.flat(Infinity)) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : String(c));
-  }
+  add(el, children);
   return el;
 }
 
@@ -52,7 +71,15 @@ const ICONS = {
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
   send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
   pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 5.5v-.5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h.5"/>',
+  key: '<circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5L20 3M16 7l3 3"/>',
+  power: '<path d="M12 3v8"/><path d="M6.5 7a8 8 0 1 0 11 0"/>',
+  sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M13 6h8M13 12h6M13 18h4"/>',
+  top: '<path d="M5 4h14M12 20V8M7 13l5-5 5 5"/>',
+  bottom: '<path d="M5 20h14M12 4v12M7 11l5 5 5-5"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
 };
 
@@ -137,21 +164,33 @@ const store = {
 
 // ---------------------------------------------------------------- api
 
+// The session ended, or on the receiver itself System asks for the password:
+// the login page leads back here.
+function logIn() { location.href = `/login${location.hash}`; }
+
+function requestError(res, data) {
+  if (res.status === 401 && data && data.login) logIn();
+  const err = new Error((data && data.error) || t('Error {status}', { status: res.status }));
+  err.status = res.status;
+  err.data = data || {};
+  err.json = data != null; // false: no such route on this receiver
+  return err;
+}
+
+// The state is asked for every few seconds; unchanged, it is not sent again.
+let stateSeen = { tag: '', body: null };
+
 async function sendRequest(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  const state = method === 'GET' && path === '/api/state';
+  if (state && stateSeen.tag) headers['If-None-Match'] = stateSeen.tag;
+  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (state && res.status === 304) return stateSeen.body;
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not json */ }
-  if (!res.ok) {
-    const err = new Error((data && data.error) || t('Error {status}', { status: res.status }));
-    err.status = res.status;
-    err.json = data != null; // false: no such route on this receiver
-    throw err;
-  }
+  if (!res.ok) throw requestError(res, data);
+  if (state) stateSeen = { tag: res.headers.get('ETag') || '', body: data };
   return data;
 }
 
@@ -177,7 +216,7 @@ async function upload(path, fields, file) {
   form.append('file', file, file.name);
   const res = await fetch(path, { method: 'POST', body: form });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error((data && data.error) || t('Error {status}', { status: res.status }));
+  if (!res.ok) throw requestError(res, data);
   return data;
 }
 
@@ -186,15 +225,19 @@ const api = {
   post: (p, b) => request('POST', p, b || {}),
   put: (p, b) => request('PUT', p, b),
   del: (p) => request('DELETE', p),
-  reorderBouquet: (id, ids) => queueBouquetWrite(async () => {
+  // Changes the channels a list has now, not the ones on the screen: a stale
+  // page cannot undo what was added or removed meanwhile.
+  editBouquet: (id, change) => queueBouquetWrite(async () => {
     const state = await sendRequest('GET', '/api/state');
-    const bouquet = state.bouquets.find(b => b.id === id);
+    const bouquet = state.bouquets.find((b) => b.id === id);
     if (!bouquet) throw new Error(t('List not found'));
+    return sendRequest('PUT', `/api/bouquets/${id}`, { channels: change(bouquet.channels.map(refOf)) });
+  }),
+  // ids are the first rows in their new order; the others follow as they are.
+  reorderBouquet: (id, ids) => api.editBouquet(id, (channels) => {
     const positions = new Map(ids.map((key, index) => [key, index]));
-    const rank = c => positions.get(`${c.source}/${c.id}`) ?? ids.length;
-    // Reorder current membership so stale rows cannot undo removals or additions.
-    const channels = bouquet.channels.map(refOf).sort((a, b) => rank(a) - rank(b));
-    return sendRequest('PUT', `/api/bouquets/${id}`, { channels });
+    const place = channels.map((c, i) => (positions.has(keyOf(c)) ? positions.get(keyOf(c)) : ids.length + i));
+    return channels.map((c, i) => [place[i], c]).sort((a, b) => a[0] - b[0]).map((e) => e[1]);
   }),
 };
 
@@ -204,15 +247,19 @@ let S = null;          // server state
 let dragging = false;
 // Keep optimistic row order visible until the queued saves finish.
 const sortingLists = new Set();
-let modalOpen = false;
+const dialogs = []; // how to close the open ones, the top one last
 const ui = { target: store.get('target'), q: '' };
 
+// Automatic lists follow the provider: nothing is added to them by hand.
+const ownLists = () => (S ? S.bouquets.filter((b) => !b.autoSource) : []);
+
 function targetBouquet() {
-  if (!S || !S.bouquets.length) return null;
-  return S.bouquets.find((b) => b.id === ui.target) || S.bouquets[0];
+  const own = ownLists();
+  return own.find((b) => b.id === ui.target) || own[0] || null;
 }
 function setTarget(id) { ui.target = id; store.set('target', id); }
 
+const keyOf = (ch) => `${ch.source}/${ch.id}`;
 const refOf = (ch) => ({ source: ch.source, id: ch.id, name: ch.name });
 const sameRef = (a, b) => a.source === b.source && a.id === b.id;
 const inBouquet = (b, ch) => !!b && b.channels.some((c) => sameRef(c, ch));
@@ -220,33 +267,38 @@ const inBouquet = (b, ch) => !!b && b.channels.some((c) => sameRef(c, ch));
 async function refreshState(rerender = true) {
   const wasBusy = busy();
   const next = await api.get('/api/state');
-  const changed = JSON.stringify(next) !== JSON.stringify(S);
+  const changed = next !== S && JSON.stringify(next) !== JSON.stringify(S);
+  // The service was updated: this page belongs to the version before.
+  if (S && next.version !== S.version) { location.reload(); return; }
   S = next;
   renderChrome();
-  if (!changed || !rerender || dragging || modalOpen || [...sortingLists].some((list) => list.isConnected)) return;
+  if (!changed || !rerender || dragging || dialogs.length || [...sortingLists].some((list) => list.isConnected)) return;
   const [tab, sub] = route();
-  if (tab === 'lists' && sub === 'receiver') return;
-  if (tab === 'sources' || tab === 'lists') await render();
+  if (tab === 'lists' && sub && !lists.outdated(sub)) return;
+  if (tab === 'home' || tab === 'sources' || tab === 'lists') await render();
   else if (tab === 'channels' && wasBusy && !busy()) render();
-  else if (tab === 'settings') {
+  else if (tab === 'settings' && !sub) {
     const card = $('#epg-card'); if (card) card.replaceWith(epgCard());
     const pcard = $('#picon-card'); if (pcard) pcard.replaceWith(piconCard());
   }
 }
 
-const busy = () => !!S && (S.sources.some((s) => s.refreshing) || S.epg.running || (S.picons && S.picons.running));
+const busy = () => !!S && (S.busy || S.sources.some((s) => s.refreshing) || S.epg.running || (S.picons && S.picons.running));
 
 function pollState() {
   setTimeout(async () => {
-    try { await refreshState(); } catch { /* receiver busy or offline */ }
+    try { if (!document.hidden) await refreshState(); } catch { /* receiver busy or offline */ }
     pollState();
   }, busy() ? 2000 : 8000);
 }
 
+let boxView = { ok: false }; // the last answer about the receiver itself
+
 async function pollBox() {
   const el = $('#box-status');
   try {
-    const box = await api.get('/api/box');
+    const box = document.hidden ? boxView : await api.get('/api/box');
+    boxView = box;
     if (box.ok) {
       const what = box.standby ? t('Receiver in standby') : box.current ? t('Now playing: {channel}', { channel: box.current }) : t('Receiver online');
       el.replaceChildren(h('i', { class: 'dot ok' }), h('span', {}, what));
@@ -303,12 +355,12 @@ async function applyNow(btn) {
 
 function openModal(title, body, actions, onClose) {
   const previousFocus = document.activeElement;
-  modalOpen = true;
   const close = () => {
+    if (!dialogs.includes(close)) return;
+    dialogs.splice(dialogs.indexOf(close), 1);
     overlay.remove();
-    modalOpen = false;
     document.removeEventListener('keydown', onKey);
-    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    if (previousFocus && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     if (onClose) onClose();
   };
   const onKey = (e) => {
@@ -318,9 +370,9 @@ function openModal(title, body, actions, onClose) {
       .filter((el) => !el.disabled && el.getClientRects().length);
     const first = controls[0], last = controls[controls.length - 1];
     if (e.shiftKey && (document.activeElement === first || !overlay.contains(document.activeElement))) {
-      e.preventDefault(); last?.focus();
+      e.preventDefault(); if (last) last.focus();
     } else if (!e.shiftKey && (document.activeElement === last || !overlay.contains(document.activeElement))) {
-      e.preventDefault(); first?.focus();
+      e.preventDefault(); if (first) first.focus();
     }
   };
   const overlay = h('div', { class: 'modal-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
@@ -329,18 +381,19 @@ function openModal(title, body, actions, onClose) {
         h('button', { class: 'icon-btn', 'aria-label': t('Close'), onclick: close }, icon('x'))),
       body,
       actions && h('div', { class: 'modal-actions' }, actions)));
+  dialogs.push(close);
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
-  overlay.querySelector('button')?.focus();
+  overlay.querySelector('button').focus();
   return close;
 }
 
-function confirmDialog(title, text, okText = t('Delete')) {
+function confirmDialog(title, text, okText = t('Delete'), danger = true) {
   return new Promise((resolve) => {
     let answer = false;
     const close = openModal(title, h('p', {}, text), [
       h('button', { class: 'btn', onclick: () => close() }, t('Cancel')),
-      h('button', { class: 'btn btn-danger solid', onclick: () => { answer = true; close(); } }, okText),
+      h('button', { class: `btn ${danger ? 'btn-danger solid' : 'btn-primary'}`, onclick: () => { answer = true; close(); } }, okText),
     ], () => resolve(answer));
   });
 }
@@ -371,7 +424,7 @@ function makeSortable(list, onDone) {
       restoreFocus = !!handle && (document.activeElement === handle || (!list.isConnected && document.activeElement === document.body));
       if (--pending === 0) {
         sortingLists.delete(list);
-        if (list.isConnected && !dragging && !modalOpen) await render();
+        if (list.isConnected && !dragging && !dialogs.length) await render();
       }
     }
     return restoreFocus;
@@ -390,7 +443,7 @@ function makeSortable(list, onDone) {
     const restoreFocus = await saveOrder([...list.children].map((el) => el.dataset.id), handle);
     if (!restoreFocus || location.hash !== path) return;
     const moved = [...document.querySelectorAll('.sortable-item')].find((el) => el.dataset.id === item.dataset.id);
-    moved?.querySelector('.grip')?.focus();
+    if (moved) moved.querySelector('.grip').focus();
   });
   list.addEventListener('pointerdown', (e) => {
     const handle = e.target.closest('.grip');
@@ -449,6 +502,15 @@ function logo(ch) {
   return img;
 }
 
+// Fetches the next part of a long list; tapped twice it does so once.
+function moreButton(left, load) {
+  const btn = h('button', { class: 'btn', onclick: async () => {
+    btn.disabled = true;
+    try { await load(); } catch (e) { fail(e); btn.disabled = false; }
+  } }, left ? t('Show more ({n} left)', { n: left }) : t('Show more'));
+  return h('div', { class: 'more' }, btn);
+}
+
 function emptyState(title, text, action) {
   return h('div', { class: 'empty' }, h('h2', {}, title), h('p', {}, text), action);
 }
@@ -459,36 +521,69 @@ function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   return parts.length ? parts : ['home'];
 }
-function go(...parts) { location.hash = '#/' + parts.map(encodeURIComponent).join('/'); }
+function go(...parts) {
+  const hash = `#/${parts.map(encodeURIComponent).join('/')}`;
+  if (location.hash === hash) render(); else location.hash = hash;
+}
 
-let renderToken = 0;
-async function render() {
-  const token = ++renderToken;
-  const [tab, ...rest] = route();
+// With room for a sidebar System has its own entry; on phones, where five
+// entries fit, it shares Settings' one and both pages switch at their top.
+const sidebar = matchMedia('(min-width: 900px)');
+
+function markNav() {
+  const tab = route()[0];
+  const here = tab === 'system' && !sidebar.matches ? 'settings' : tab;
   document.querySelectorAll('.nav a').forEach((a) => {
-    const active = a.dataset.tab === tab;
+    const active = a.dataset.tab === here;
     a.classList.toggle('active', active);
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+}
+
+const pageSwitch = (here) => h('div', { class: 'segmented page-switch' }, [['settings', t('Settings')], ['system', t('System')]].map(([page, label]) =>
+  h('button', { type: 'button', class: page === here ? 'on' : '', 'aria-pressed': String(page === here), onclick: () => { if (page !== here) go(page); } }, label)));
+
+let renderToken = 0;
+let shownPage = '';
+async function render() {
+  if (!S) return; // see start()
+  const token = ++renderToken;
+  const [tab, ...rest] = route();
+  markNav();
+  // Another page that takes a moment (a slow receiver, a portal) must not
+  // look as if the tap went nowhere.
+  const page = location.hash;
+  const slow = page !== shownPage && setTimeout(() => {
+    if (token === renderToken) $('#view').replaceChildren(h('div', { class: 'loading' }, spinner(), ' ', t('Loading…')));
+  }, 300);
   let el;
   try {
     switch (tab) {
       case 'home': el = await viewHome(); break;
-      case 'lists': el = rest[0] === 'receiver' ? await receiver.detail(rest[1]) : rest[0] ? viewBouquet(rest[0]) : await viewBouquets(); break;
+      case 'lists': el = await viewLists(rest); break;
       case 'sources': el = viewSources(); break;
-      case 'settings': el = rest[0] === 'tmdb' ? await viewTMDBMatch() : viewSettings(); break;
+      case 'settings': el = rest[0] === 'tmdb' ? await viewTMDBMatch() : rest[0] === 'guide' ? await guide.view() : viewSettings(); break;
+      case 'system': el = await system.view(); break;
       default: el = await viewChannels(rest[0], rest[1]);
     }
   } catch (e) {
     el = emptyState(t('Something went wrong'), e.message, h('button', { class: 'btn', onclick: render }, t('Retry')));
   }
+  clearTimeout(slow);
   if (token !== renderToken) return;
+  shownPage = page;
   $('#view').replaceChildren(el);
   if (tab === 'sources' && rest[0] === 'new') {
     history.replaceState(null, '', '#/sources');
     sourceForm();
   }
+}
+
+function viewLists([sub, id]) {
+  if (sub === 'receiver' && id) return receiver.detail(id);
+  if (sub === 'library') return library.view();
+  return sub && sub !== 'receiver' ? lists.detail(sub) : lists.overview();
 }
 
 // ---------------------------------------------------------------- channels
@@ -535,11 +630,12 @@ async function viewChannels(sourceId, group) {
 function targetPicker() {
   const current = targetBouquet();
   const select = h('select', { 'aria-label': t('List to add channels to') },
-    S.bouquets.map((b) => h('option', { value: b.id, selected: current && b.id === current.id }, `${b.name} · ${b.channels.length}`)),
+    !current && h('option', { value: '', selected: true }, t('Choose a list')),
+    ownLists().map((b) => h('option', { value: b.id, selected: current && b.id === current.id }, `${b.name} · ${b.count}`)),
     h('option', { value: '__new' }, t('+ New list…')));
   select.addEventListener('change', async () => {
     if (select.value === '__new') {
-      const b = await createBouquetFlow();
+      const b = await lists.create();
       if (b) setTarget(b.id);
     } else {
       setTarget(select.value);
@@ -552,9 +648,9 @@ function targetPicker() {
 function updatePickerCounts() {
   const select = $('.target select');
   if (!select) return;
-  for (const b of S.bouquets) {
+  for (const b of ownLists()) {
     const opt = [...select.options].find((o) => o.value === b.id);
-    if (opt) opt.textContent = `${b.name} · ${b.channels.length}`;
+    if (opt) opt.textContent = `${b.name} · ${b.count}`;
   }
 }
 
@@ -571,14 +667,14 @@ async function groupGrid(src) {
 }
 
 async function groupChannels(src, group) {
-  const page = await api.get(`/api/channels?source=${encodeURIComponent(src.id)}&group=${encodeURIComponent(group)}&limit=2000`);
+  const found = await channelList(`source=${encodeURIComponent(src.id)}&group=${encodeURIComponent(group)}`, false);
   const target = targetBouquet();
+  const all = { source: src.id, name: group };
   const addAll = async () => {
-    let b = targetBouquet();
-    if (!b) b = await createBouquetFlow();
+    const b = targetBouquet() || await lists.create();
     if (!b) return;
     try {
-      await api.post(`/api/bouquets/${b.id}/channels`, { add: page.items.map(refOf) });
+      await api.post(`/api/bouquets/${b.id}/channels`, { group: all });
       await refreshState(false);
       toast(t('Group added to “{name}”', { name: b.name }));
       render();
@@ -586,39 +682,47 @@ async function groupChannels(src, group) {
   };
   const asList = async () => {
     try {
-      const b = await api.post('/api/bouquets', { name: group, channels: page.items.map(refOf) });
+      const b = await api.post('/api/bouquets', { name: group, group: all });
       setTarget(b.id);
       await refreshState(false);
       toast(t('List “{name}” created', { name: group }));
       render();
     } catch (e) { fail(e); }
   };
-  // A group config.xml already turned into its own list: a second one would
-  // only duplicate it on the TV.
+  // A group that is a list of its own already: a second one would only
+  // duplicate it on the TV.
   const autoList = S.bouquets.find((b) => b.autoSource === src.id && b.autoGroup === group);
   return h('div', {},
     h('div', { class: 'view-head' },
       h('button', { class: 'icon-btn back', 'aria-label': t('All groups'), onclick: () => go('channels', src.id) }, icon('back')),
-      h('h1', {}, group), h('span', { class: 'count' }, page.total)),
+      h('h1', {}, group), h('span', { class: 'count' }, found.total)),
     h('div', { class: 'group-actions' },
       h('button', { class: 'btn btn-sm', onclick: addAll }, icon('plus'), target ? t('Add all to “{name}”', { name: target.name }) : t('Add all')),
       autoList
         ? h('button', { class: 'btn btn-sm', onclick: () => go('lists', autoList.id) }, icon('list'), t('Already a list: “{name}”', { name: autoList.name }))
         : h('button', { class: 'btn btn-sm', onclick: asList }, icon('list'), t('Make it a separate list'))),
-    channelList(page, false));
+    found.el);
 }
 
 async function searchResults(q) {
-  const page = await api.get(`/api/channels?q=${encodeURIComponent(q)}&limit=300`);
-  if (!page.items.length) return emptyState(t('Nothing found'), t('No channels match “{query}”.', { query: q }));
-  return channelList(page, true);
+  const found = await channelList(`q=${encodeURIComponent(q)}`, true);
+  return found.total ? found.el : emptyState(t('Nothing found'), t('No channels match “{query}”.', { query: q }));
 }
 
-function channelList(page, showGroup) {
+// The channels a query finds, a page at a time.
+async function channelList(query, showGroup) {
   const srcName = (id) => (S.sources.find((s) => s.id === id) || {}).name || '';
-  return h('div', {},
-    h('div', { class: 'list' }, page.items.map((ch) => channelRow(ch, showGroup && `${ch.group}${S.sources.length > 1 ? ' · ' + srcName(ch.source) : ''}`))),
-    page.total > page.items.length && h('p', { class: 'more' }, t('Showing the first {shown} of {total}. Refine your search.', { shown: page.items.length, total: page.total })));
+  const rows = h('div', { class: 'list' });
+  const rest = h('div', {});
+  const load = async () => {
+    const page = await api.get(`/api/channels?${query}&offset=${rows.children.length}&limit=300`);
+    for (const ch of page.items) rows.append(channelRow(ch, showGroup && `${ch.group}${S.sources.length > 1 ? ` · ${srcName(ch.source)}` : ''}`));
+    const left = page.total - rows.children.length;
+    rest.replaceChildren(left > 0 && page.items.length ? moreButton(left, load) : '');
+    return page.total;
+  };
+  const total = await load();
+  return { total, el: h('div', {}, rows, rest) };
 }
 
 function starButton(ch) {
@@ -631,8 +735,7 @@ function starButton(ch) {
     btn.replaceChildren(icon(on ? 'starFill' : 'star'));
   };
   btn.addEventListener('click', async () => {
-    let b = targetBouquet();
-    if (!b) b = await createBouquetFlow();
+    const b = targetBouquet() || await lists.create();
     if (!b) return;
     const had = inBouquet(b, ch);
     try {
@@ -654,12 +757,14 @@ function channelRow(ch, sub) {
     channelActions(ch));
 }
 
+const onMedia = (query, fn) => (query.addEventListener ? query.addEventListener('change', fn) : query.addListener(fn));
 const hasChannelPopovers = 'showPopover' in HTMLElement.prototype;
 const channelPhone = matchMedia('(max-width: 640px)');
 let channelMenuID = 0;
 
 function closeChannelMenu() {
-  if (hasChannelPopovers) $('.channel-secondary:popover-open')?.hidePopover();
+  const open = hasChannelPopovers && $('.channel-secondary:popover-open');
+  if (open) open.hidePopover();
 }
 
 function channelActions(ch, remove) {
@@ -670,6 +775,8 @@ function channelActions(ch, remove) {
     role: compact ? 'group' : null, 'aria-label': compact ? t('Actions: {name}', { name: ch.name }) : null },
     !ch.missing && h('button', { class: 'btn btn-sm btn-ghost', onclick: () => zap(ch), 'aria-label': t('Play {name} on the TV', { name: ch.name }) },
       icon('play'), h('span', { class: 'channel-action-short' }, t('On TV')), fullLabel(t('Play on TV'))),
+    !ch.missing && h('button', { class: 'icon-btn', title: t('Programme'), 'aria-label': t('Programme: {name}', { name: ch.name }), onclick: () => programme(ch) },
+      icon('clock'), fullLabel(t('Programme'))),
     !ch.missing && h('button', { class: 'icon-btn', title: t('Check stream'), 'aria-label': t('Check stream: {name}', { name: ch.name }), onclick: () => probeDialog(ch) },
       icon('pulse'), fullLabel(t('Check stream'))),
     remove && h('button', { class: 'icon-btn danger', 'aria-label': t('Remove {name}', { name: ch.name }), onclick: remove }, icon('x'), fullLabel(t('Remove from list'))));
@@ -685,7 +792,7 @@ function channelActions(ch, remove) {
       menu.style.maxHeight = `${Math.max(48, floor - ceiling - 8)}px`;
       menu.style.left = `${Math.max(12, Math.min(rect.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 12))}px`;
       menu.style.top = `${Math.max(ceiling, Math.min(rect.bottom + 4, floor - menu.offsetHeight - 8))}px`;
-      menu.querySelector('button')?.focus({ preventScroll: true });
+      menu.querySelector('button').focus({ preventScroll: true });
     } }, icon('more'));
   if (compact) {
     menu.addEventListener('beforetoggle', (e) => {
@@ -734,109 +841,22 @@ async function zap(ch) {
   } catch (e) { fail(e); }
 }
 
-// ---------------------------------------------------------------- bouquets
+// ---------------------------------------------------------------- pages of their own
 
-async function createBouquetFlow() {
-  const name = await promptDialog(t('New list'), t('Name of the list on the TV'), '', t('Create'));
-  if (!name) return null;
-  try {
-    const b = await api.post('/api/bouquets', { name, channels: [] });
-    await refreshState(false);
-    toast(t('List “{name}” created', { name }));
-    return S.bouquets.find((x) => x.id === b.id) || null;
-  } catch (e) { fail(e); return null; }
-}
-
-async function renameBouquet(b) {
-  const name = await promptDialog(t('Rename list'), t('New name'), b.name);
-  if (!name || name === b.name) return;
-  try { await api.put(`/api/bouquets/${b.id}`, { name }); await refreshState(); } catch (e) { fail(e); }
-}
-
-// Resolves to true once the list is deleted.
-async function deleteBouquet(b) {
-  if (!await confirmDialog(t('Delete list?'), t('The list “{name}” disappears from the TV after the next send. The channels stay in the playlist.', { name: b.name }))) return false;
-  try { await api.del(`/api/bouquets/${b.id}`); await refreshState(false); return true; } catch (e) { fail(e); return false; }
-}
+const programme = programmeUI({ h, api, icon, spinner, go, toast, fail, openModal, language: locale, t });
 
 const receiver = receiverUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, emptyState, t, tn });
 
-// Lists that config.xml keeps in step with a provider group: their content
-// comes from the provider, so they are marked and not renamed or deleted here.
-function autoListHint(b) {
-  const src = S.sources.find((s) => s.id === b.autoSource);
-  return t('Kept up to date automatically from “{source}”; changes made here are replaced at the next refresh. Which lists are made is set in the playlist (Playlists → Edit).', { source: src ? src.name : '' });
-}
+const lists = listsUI({ h, api, icon, grip, makeSortable, go, render, toast, fail, promptDialog, confirmDialog, openModal, emptyState, moreButton,
+  logo, channelActions, setTarget, editSource: (src) => sourceForm(src), refreshState, receiver, state: () => S, keyOf, refOf, language: locale, t, tn });
 
-async function viewBouquets() {
-  const native = await receiver.list();
-  const list = h('div', { class: 'cards' }, S.bouquets.map((b) => {
-    const missing = b.channels.filter((c) => c.missing).length;
-    const auto = !!b.autoSource;
-    return h('div', { class: 'card list-card sortable-item', 'data-id': b.id },
-      grip(),
-      h('button', { class: 'list-open', onclick: () => go('lists', b.id) },
-        h('div', { class: 'row-main' },
-          h('div', { class: 'row-title' }, b.name, auto && h('span', { class: 'badge' }, t('Automatic'))),
-          h('div', { class: 'row-sub' }, b.channels.length ? channelsWord(b.channels.length) : t('empty, not shown on the TV'),
-            missing ? ` · ${t('{n} unavailable', { n: missing })}` : '')),
-        icon('chevron')),
-      !auto && h('button', { class: 'icon-btn', 'aria-label': t('Rename {name}', { name: b.name }), onclick: () => renameBouquet(b) }, icon('edit')),
-      !auto && h('button', { class: 'icon-btn danger', 'aria-label': t('Delete {name}', { name: b.name }), onclick: async () => { if (await deleteBouquet(b)) render(); } }, icon('trash')));
-  }));
-  makeSortable(list, async (ids) => {
-    try { await api.put('/api/bouquet-order', { ids }); } catch (e) { fail(e); }
-    await refreshState().catch(() => {});
-  });
-  const create = async () => { const b = await createBouquetFlow(); if (b) go('lists', b.id); };
-  return h('section', {},
-    h('div', { class: 'view-head' }, h('h1', {}, t('My lists')),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn', onclick: () => native.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('tv'), t('Receiver bouquets')),
-        h('button', { class: 'btn', onclick: create }, icon('plus'), t('New list')))),
-    h('h2', {}, 'BuketMatik'),
-    h('p', { class: 'hint' }, t('Lists built from your playlists. After making changes, tap “Send to TV”.'), ' ', t('Drag ⋮⋮ to change the order.')),
-    S.bouquets.length ? list : emptyState(t('No lists yet'), t('Create your first list, for example “Favorites”.')),
-    native);
-}
+const guide = guideUI({ h, api, icon, spinner, go, toast, fail, openModal, emptyState, moreButton, programme, t });
 
-function viewBouquet(id) {
-  const b = S.bouquets.find((x) => x.id === id);
-  if (!b) return emptyState(t('List not found'), t('It may have been deleted.'), h('button', { class: 'btn', onclick: () => go('lists') }, t('Back to lists')));
+const library = libraryUI({ h, api, icon, spinner, go, toast, fail, openModal, confirmDialog, emptyState, moreButton,
+  kindName: (kind) => (kind === 'channel' ? t('channel') : tmdbKind(kind)), state: () => S, t, tn });
 
-  const pick = () => { setTarget(b.id); go('channels'); };
-  const removeChannel = async (c) => {
-    try { await api.post(`/api/bouquets/${b.id}/channels`, { remove: [c] }); await refreshState(); } catch (e) { fail(e); }
-  };
-
-  const key = (c) => `${c.source}/${c.id}`;
-  const list = h('div', { class: 'list' }, b.channels.map((c) =>
-    h('div', { class: `row channel-row sortable-item ${c.missing ? 'missing' : ''}`, 'data-id': key(c) },
-      grip(),
-      logo(c),
-      h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, c.name),
-        c.missing && h('div', { class: 'row-sub' }, t('Not in the playlist, will not reach the TV'))),
-      channelActions(c, () => removeChannel(c)))));
-  makeSortable(list, async (ids) => {
-    try { await api.reorderBouquet(b.id, ids); } catch (e) { fail(e); }
-    await refreshState().catch(() => {});
-  });
-
-  const auto = !!b.autoSource;
-  return h('section', {},
-    h('div', { class: 'view-head' },
-      h('button', { class: 'icon-btn back', 'aria-label': t('All lists'), onclick: () => go('lists') }, icon('back')),
-      h('h1', {}, b.name),
-      auto && h('span', { class: 'badge' }, t('Automatic')),
-      !auto && h('button', { class: 'icon-btn', 'aria-label': t('Rename'), onclick: () => renameBouquet(b) }, icon('edit')),
-      !auto && h('button', { class: 'icon-btn danger', 'aria-label': t('Delete list'), onclick: async () => { if (await deleteBouquet(b)) go('lists'); } }, icon('trash'))),
-    auto && h('p', { class: 'hint' }, autoListHint(b)),
-    b.channels.length
-      ? [h('p', { class: 'hint' }, `${channelsWord(b.channels.length)}. ${t('Drag ⋮⋮ to change the order.')}`), list,
-        h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: pick }, icon('plus'), t('Add channels')))]
-      : emptyState(t('This list is empty'), t('Open Channels and tap the star next to the ones you want in this list.'),
-        h('button', { class: 'btn btn-primary btn-lg', onclick: pick }, icon('plus'), t('Choose channels'))));
-}
+const system = systemUI({ h, api, icon, spinner, toast, fail, openModal, confirmDialog, pageSwitch, upload,
+  applied: () => refreshState(false), state: () => S, locale, t, tx, num, when });
 
 // ---------------------------------------------------------------- sources
 
@@ -891,7 +911,7 @@ function viewSources() {
     });
     // Sources with automatic lists make them themselves: no "pick and send" advice.
     const sendHint = s.autoBouquets
-      ? t('One list per channel group is kept up to date automatically; change which ones under “Edit”.')
+      ? t('One list per channel group is on the TV and stays up to date by itself; change which ones under “Edit”.')
       : s.provisioned
         ? `${t('Set up by config.xml: changes made here are replaced when config.xml changes.')} ${t('For a regular channel list, pick channels or groups and tap “Send to TV”.')}`
         : t('For a regular channel list, pick channels or groups and tap “Send to TV”.');
@@ -958,6 +978,37 @@ function parseXtreamLink(value) {
   } catch { return null; }
 }
 
+// Ticking the groups of a playlist instead of typing their names.
+function groupTicks(src, auto) {
+  const patterns = (text) => text.split(',').map((p) => p.trim()).filter(Boolean)
+    .map((p) => new RegExp(`^${p.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i'));
+  const body = h('div', { class: 'tick-groups' }, h('div', { class: 'loading' }, spinner()));
+  const el = h('details', { class: 'howto' }, h('summary', {}, t('Tick the groups')), body);
+  el.addEventListener('toggle', async () => {
+    if (!el.open) return;
+    let groups;
+    try { groups = await api.get(`/api/sources/${src.id}/groups`); }
+    catch (e) { body.replaceChildren(h('div', { class: 'form-error' }, e.message)); return; }
+    const only = patterns(auto.include.value), without = patterns(auto.exclude.value);
+    const boxes = groups.map((g) => ({ name: g.name, box: h('input', { type: 'checkbox',
+      checked: (!only.length || only.some((p) => p.test(g.name))) && !without.some((p) => p.test(g.name)) }), count: g.count }));
+    const write = () => {
+      const on = boxes.filter((b) => b.box.checked);
+      // A comma separates groups; * stands for it.
+      auto.include.value = on.length === boxes.length ? '' : on.map((b) => b.name.replace(/,/g, '*')).join(', ') || '-';
+      auto.exclude.value = '';
+    };
+    const all = (on) => { for (const b of boxes) b.box.checked = on; write(); };
+    body.replaceChildren(
+      h('div', { class: 'actions', style: 'margin:0 0 8px' },
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => all(true) }, t('Select all')),
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => all(false) }, t('Select none'))),
+      ...boxes.map((b) => h('label', { class: 'check' }, b.box, h('span', {}, b.name, h('span', { class: 'hint' }, ` · ${b.count}`)))));
+    for (const b of boxes) b.box.addEventListener('change', write);
+  });
+  return el;
+}
+
 const sourceTypeName = (type) => ({ m3u: t('M3U link'), file: t('M3U file'), xtream: 'Xtream', stalker: 'Stalker' })[type] || type;
 
 function sourceForm(existing) {
@@ -1004,7 +1055,7 @@ function sourceForm(existing) {
       h('label', { class: 'filepick' }, icon('upload'), fileLabel, fileInput),
       h('p', { class: 'hint' }, t('The file is stored on the receiver. It does not update overnight: if your provider sends a new one, upload it here.'))));
   const xtreamFields = h('div', {},
-    h('p', { class: 'hint' }, t('In this version, Xtream is used for Live TV bouquets. The movie and series catalog in the plugin is only available for Stalker for now.')),
+    h('p', { class: 'hint' }, t('Brings the live channels. Movies and series are only available from Stalker portals for now.')),
     h('div', { class: 'field' }, h('label', {}, t('Server address')), f.server),
     h('div', { class: 'field-row' },
       h('div', { class: 'field' }, h('label', {}, t('Username')), f.username),
@@ -1012,11 +1063,21 @@ function sourceForm(existing) {
 
   const advancedOpen = !!(val('username', 'stalker') || val('serial', 'stalker') || val('deviceId', 'stalker'));
   const stalkerFields = h('div', {},
-    h('p', { class: 'hint' }, t('Once added, the portal appears in the BuketMatik plugin on the TV. Bouquets are a separate Live TV selection: create channel lists and tap “Send to TV”. Movies and series are not added to bouquets.')),
+    h('p', { class: 'hint' }, t('The portal’s live channels come to the TV as lists. Its movies and series are in the BuketMatik plugin on the TV.')),
     h('div', { class: 'field' }, h('label', {}, t('Portal address')), f.portal,
       h('p', { class: 'hint' }, t('Exactly as your provider gave it; it usually ends in /c/.'))),
     h('div', { class: 'field' }, h('label', {}, t('MAC address')), f.mac,
-      h('p', { class: 'hint' }, t('The MAC address registered with your provider.'))),
+      h('p', { class: 'hint' }, t('The MAC address registered with your provider.')),
+      h('div', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const { service } = await api.get('/api/system');
+          if (!service.mac) throw new Error(t('The receiver’s MAC address could not be read'));
+          f.mac.value = service.mac;
+        } catch (err) { fail(err); }
+        btn.disabled = false;
+      } }, icon('tv'), t('Use this receiver’s MAC')))),
     h('details', { class: 'howto', open: advancedOpen },
       h('summary', {}, t('More: only if your provider gave you these')),
       h('div', { class: 'field-row', style: 'margin-top:10px' },
@@ -1048,32 +1109,41 @@ function sourceForm(existing) {
   };
   f.epgUrl.addEventListener('input', paintEpg);
 
-  // Automatic lists: the same as <allbouquet>, <includegroups>,
-  // <excludegroups> and <bouquetprefix> in the settings file.
-  const autoOn = !!(existing && existing.autoBouquets);
+  // How the channels get to the TV. By themselves is what most want; who has
+  // picked channels by hand so far keeps doing so. The same as <allbouquet>,
+  // <includegroups>, <excludegroups> and <bouquetprefix> in the settings file.
+  const autoOn = existing ? !!existing.autoBouquets : !S.sources.length || S.sources.some((s) => s.autoBouquets);
   const auto = {
-    on: h('input', { type: 'checkbox', checked: autoOn }),
+    on: h('input', { type: 'radio', name: 'auto', checked: autoOn }),
+    off: h('input', { type: 'radio', name: 'auto', checked: !autoOn }),
     include: h('input', { type: 'text', value: existing ? (existing.includeGroups || []).join(', ') : '', placeholder: 'TR*, Sport*', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
     exclude: h('input', { type: 'text', value: existing ? (existing.excludeGroups || []).join(', ') : '', placeholder: '*Adult*, *Radio*', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
     prefix: h('input', { type: 'text', value: existing ? existing.bouquetName || '' : '', placeholder: t('For example: IPTV'), autocomplete: 'off' }),
   };
-  const autoFields = h('div', { class: 'auto-fields' },
-    h('div', { class: 'field-row' },
+  const ticks = existing && existing.channelCount > 0 && groupTicks(existing, auto);
+  const autoFields = h('details', { class: 'howto', open: !!(auto.include.value || auto.exclude.value || auto.prefix.value) },
+    h('summary', {}, t('Only some groups, names')),
+    ticks,
+    h('div', { class: 'field-row', style: 'margin-top:10px' },
       h('div', { class: 'field' }, h('label', {}, t('Only these groups')), auto.include),
       h('div', { class: 'field' }, h('label', {}, t('Leave out these groups')), auto.exclude)),
     h('p', { class: 'hint' }, t('Separate several groups with commas; * stands for any text, for example TR* for every group that starts with TR. Leave “Only these groups” empty for all groups.')),
     h('div', { class: 'field' }, h('label', {}, t('Name before each list (optional)')), auto.prefix,
       h('p', { class: 'hint' }, t('For example “IPTV” gives lists named “IPTV - Sport”.'))));
-  autoFields.hidden = !autoOn;
-  auto.on.addEventListener('change', () => { autoFields.hidden = !auto.on.checked; });
-  const autoSection = h('details', { class: 'howto', open: autoOn },
-    h('summary', {}, t('Automatic lists')),
-    h('label', { class: 'check', style: 'margin-top:10px' }, auto.on,
-      h('span', {}, t('One list per channel group, kept up to date with every playlist update'))),
+  const paintAuto = () => { autoFields.hidden = !auto.on.checked; };
+  auto.on.addEventListener('change', paintAuto);
+  auto.off.addEventListener('change', paintAuto);
+  paintAuto();
+  const choice = (input, name, hint) => h('label', { class: 'check choice' }, input,
+    h('span', {}, h('strong', {}, name), h('span', { class: 'hint', style: 'display:block;margin:0' }, hint)));
+  const autoSection = h('div', { class: 'field' },
+    h('span', { class: 'label' }, t('How the channels get to the TV')),
+    choice(auto.on, t('By themselves'), t('One list per channel group, always up to date. Nothing else to do.')),
+    choice(auto.off, t('I choose them myself'), t('Pick channels or groups on the “Channels” page and send them to the TV.')),
     autoFields);
   const autoBody = () => ({ enabled: auto.on.checked, include: auto.include.value, exclude: auto.exclude.value, prefix: auto.prefix.value });
 
-  const seg = h('div', { class: 'segmented', role: 'tablist' });
+  const seg = h('div', { class: `segmented${types.length === 3 ? ' three' : ''}`, role: 'tablist' });
   const paint = () => {
     seg.hidden = types.length < 2;
     seg.replaceChildren(...types.map((k) =>
@@ -1124,12 +1194,15 @@ function sourceForm(existing) {
           if (body.auto.enabled) src = await api.put(`/api/sources/${src.id}`, { ...body, name: src.name });
         }
         close();
-        toast(file ? t('File uploaded: {channels}', { channels: channelsWord(src.channelCount) }) : t('Saved'));
+        toast(!file ? t('Saved') : body.auto.enabled
+          ? t('File uploaded: {channels}. The lists go to the TV by themselves.', { channels: channelsWord(src.channelCount) })
+          : t('File uploaded: {channels}', { channels: channelsWord(src.channelCount) }));
       } else {
         if (existing) await api.put(`/api/sources/${existing.id}`, body);
         else await api.post('/api/sources', body);
         close();
-        toast(existing ? t('Saved. Updating channels…') : t('Playlist added. Loading channels…'));
+        toast(existing ? t('Saved. Updating channels…') : body.auto.enabled
+          ? t('Playlist added. Its lists go to the TV by themselves.') : t('Playlist added. Loading channels…'));
       }
       await refreshState();
     } catch (e) {
@@ -1161,7 +1234,7 @@ function epgCard() {
   if (e.running) status = h('div', { class: 'status-line' }, spinner(), t('Updating the programme guide…'));
   else if (e.updatedAt) {
     // No wanted channels means either empty lists or no guide link for them.
-    const listed = S.bouquets.reduce((n, b) => n + b.channels.length, 0);
+    const listed = S.bouquets.reduce((n, b) => n + b.count, 0);
     const text = e.wanted
       ? t('Updated {when} · guide data for {matched} of {channels}', { when: when(e.updatedAt), matched: e.matched, channels: channelsWord(e.wanted) })
       : listed
@@ -1173,26 +1246,51 @@ function epgCard() {
       e.error && h('div', { class: 'status-line error' }, e.error));
   } else status = h('div', { class: 'status-line' }, t('Not updated yet. It updates after the first send to the TV.'));
 
-  const refresh = async (btn) => {
+  const btn = h('button', { class: 'btn btn-sm', disabled: e.running }, icon('refresh'), t('Update now'));
+  btn.addEventListener('click', async () => {
     btn.disabled = true;
     try { await api.post('/api/epg/refresh'); } catch (err) { fail(err); }
     setTimeout(() => refreshState().catch(() => {}), 500);
-  };
-  const btn = h('button', { class: 'btn btn-sm', disabled: e.running }, icon('refresh'), t('Update now'));
-  btn.addEventListener('click', () => refresh(btn));
+  });
+
+  const toTV = h('button', { class: 'btn btn-sm', onclick: async () => {
+    toTV.disabled = true;
+    try { await api.post('/api/system/tv', { action: 'guide' }); toast(t('The TV is reading the guide now')); } catch (err) { fail(err); }
+    toTV.disabled = false;
+  } }, icon('tv'), t('Read it on the TV now'));
 
   return h('div', { class: 'card section-card', id: 'epg-card' },
     h('h2', {}, t('Programme guide')),
     !S.epgImportInstalled && h('div', { class: 'form-error' },
-      t('The EPGImport plugin was not found on the receiver. Without it, the programme guide will not appear on the TV. To install it: Menu → Plugins → green button “Download” → Extensions → EPGImport.')),
+      t('EPGImport is not on the receiver. Without it, the programme guide does not reach the TV.'), ' ',
+      h('button', { class: 'btn btn-sm', onclick: () => installHelper('epgimport') }, icon('download'), t('Install EPGImport'))),
     status,
-    h('div', { class: 'actions' }, btn),
-    h('details', { class: 'howto' },
+    S.epgImportInstalled && guideOnTV(),
+    h('div', { class: 'actions' }, btn, S.guide.automatic && toTV,
+      h('button', { class: 'btn btn-sm', onclick: () => go('settings', 'guide') }, icon('list'),
+        e.wanted > e.matched ? t('Channels without a guide: {n}', { n: e.wanted - e.matched }) : t('Guide by channel'))));
+}
+
+// How the guide gets from BuketMatik into Enigma2. The plugin on the TV does
+// that by itself; where it cannot, EPGImport's own daily import has to.
+function guideOnTV() {
+  const g = S.guide;
+  if (!g.automatic) {
+    return h('details', { class: 'howto' },
       h('summary', {}, t('One-time setup on the receiver')),
       h('ol', {},
         h('li', {}, t('Menu → Plugins → EPG-Importer → blue button “Sources”.')),
         h('li', {}, t('Make sure “BuketMatik” is ticked, then save.')),
-        h('li', {}, t('In the EPG-Importer settings, turn on the automatic daily import, for example at 05:00, after the overnight playlist update.')))));
+        h('li', {}, t('In the EPG-Importer settings, turn on the automatic daily import, for example at 05:00, after the overnight playlist update.'))));
+  }
+  return h('div', { class: `status-line ${g.waiting ? '' : 'ok'}` }, icon(g.waiting ? 'refresh' : 'check'),
+    g.waiting ? t('A newer guide is ready. The TV reads it by itself in a moment.')
+      : g.imported ? t('The TV read the guide {when}. It does that by itself after every update.', { when: when(g.imported) })
+        : t('The TV reads the guide by itself after every update.'));
+}
+
+async function installHelper(id) {
+  try { await system.installHelper(id); go('system'); } catch (e) { fail(e); }
 }
 
 function piconCard() {
@@ -1225,82 +1323,128 @@ function piconCard() {
     h('div', { class: 'actions' }, btn));
 }
 
+// What BuketMatik calls itself when it loads playlists and guides. Portals
+// always see a MAG box, which they expect.
+const USER_AGENTS = () => [
+  ['VLC/3.0.20 LibVLC/3.0.20', t('VLC player (standard)')],
+  ['Mozilla/5.0 (QtEmbedded; U; Linux; C) AppleWebKit/533.3 (KHTML, like Gecko) MAG250', t('MAG box')],
+  ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', t('Web browser')],
+];
+
+// Changes on this page wait here until they are saved, also while another
+// page is open.
+let unsaved = {};
+
 function viewSettings() {
-  const s = { ...S.settings };
+  const now = (key) => (key in unsaved ? unsaved[key] : S.settings[key]);
+  const bar = h('div', { class: 'save-bar' });
+  const paintBar = () => {
+    if (!Object.keys(unsaved).length) { bar.replaceChildren(); return; }
+    const save = h('button', { class: 'btn btn-primary', onclick: async () => {
+      save.disabled = true;
+      try {
+        await api.put('/api/settings', unsaved);
+        unsaved = {};
+        await refreshState(false);
+        toast(t('Settings saved'));
+        render();
+      } catch (e) { fail(e); save.disabled = false; }
+    } }, t('Save settings'));
+    bar.replaceChildren(h('div', { class: 'save-bar-in' }, h('strong', {}, t('Not saved yet')),
+      h('button', { class: 'btn', onclick: () => { unsaved = {}; render(); } }, t('Discard')), save));
+  };
+  const set = (key, value) => {
+    if (value === S.settings[key]) delete unsaved[key];
+    else unsaved[key] = value;
+    paintBar();
+  };
   const sel = (value, options, onchange) => {
     const el = h('select', {}, options.map(([v, label]) => h('option', { value: String(v), selected: String(v) === String(value) }, label)));
     el.addEventListener('change', () => onchange(el.value));
     return el;
   };
   const text = (key, props = {}) => {
-    const el = h('input', { type: 'text', value: s[key] || '', autocomplete: 'off', autocapitalize: 'off', ...props });
-    el.addEventListener('input', () => { s[key] = el.value; });
+    const el = h('input', { type: 'text', value: now(key) || '', autocomplete: 'off', autocapitalize: 'off', ...props });
+    el.addEventListener('input', () => set(key, el.value));
+    return el;
+  };
+  const check = (key) => {
+    const el = h('input', { type: 'checkbox', checked: now(key) });
+    el.addEventListener('change', () => set(key, el.checked));
     return el;
   };
   const hours = [[-1, t('Off')], ...Array.from({ length: 24 }, (_, i) => [i, t('Daily at {time}', { time: `${String(i).padStart(2, '0')}:00` })])];
+  const days = Array.from({ length: 14 }, (_, i) => [i + 1, tn(i + 1, '{n} day', '{n} days')]);
+
   // 5001/5002 need ServiceApp; without it the receiver falls back to 4097.
-  const playerWarn = h('p', { class: 'hint warn' });
+  const playerWarn = h('div', {});
   const showPlayerWarn = () => {
-    const missing = s.serviceType !== 4097 && !S.serviceAppInstalled;
-    playerWarn.textContent = missing ? t('ServiceApp is not installed on the receiver, so the channels play with the standard player (4097) for now. Install enigma2-plugin-systemplugins-serviceapp and restart the receiver’s interface.') : '';
-    playerWarn.hidden = !missing;
+    const missing = (now('serviceType') === 5001 || now('serviceType') === 5002) && !S.serviceAppInstalled;
+    playerWarn.replaceChildren(missing
+      ? h('p', { class: 'hint warn' }, t('ServiceApp is not on the receiver, so the channels play with the standard player (4097) for now.'), ' ',
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => installHelper('serviceapp') }, icon('download'), t('Install ServiceApp')))
+      : S.playerWarning && !('serviceType' in unsaved) ? h('p', { class: 'hint warn' }, S.playerWarning) : '');
   };
   showPlayerWarn();
-  const picons = h('input', { type: 'checkbox', checked: s.picons });
-  picons.addEventListener('change', () => { s.picons = picons.checked; });
-  const insecure = h('input', { type: 'checkbox', checked: s.insecureTls });
-  insecure.addEventListener('change', () => { s.insecureTls = insecure.checked; });
 
-  const save = h('button', { class: 'btn btn-primary btn-lg' }, t('Save settings'));
-  save.addEventListener('click', async () => {
-    save.disabled = true;
-    try { await api.put('/api/settings', s); await refreshState(false); toast(t('Settings saved')); } catch (e) { fail(e); }
-    save.disabled = false;
+  const agents = USER_AGENTS();
+  const agentText = text('userAgent', { spellcheck: 'false', 'aria-label': t('Name sent to the provider') });
+  const known = agents.some(([v]) => v === now('userAgent'));
+  agentText.hidden = known;
+  const agent = sel(known ? now('userAgent') : '', [...agents, ['', t('Another one…')]], (v) => {
+    agentText.hidden = v !== '';
+    if (v) { agentText.value = v; set('userAgent', v); } else agentText.focus();
   });
 
+  paintBar();
   return h('section', {},
     h('div', { class: 'view-head' }, h('h1', {}, t('Settings'))),
-    settingsFileCard(),
+    pageSwitch('settings'),
     languageCard(),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Playback')),
       h('div', { class: 'field' }, h('label', {}, t('Player on the receiver')),
-        sel(s.serviceType, [[4097, t('Standard (GStreamer, 4097)')], [5001, 'ServiceApp: GStreamer (5001)'], [5002, 'ServiceApp: exteplayer3 (5002)']],
-          (v) => { s.serviceType = Number(v); showPlayerWarn(); }),
+        sel(now('serviceType'), [[4097, t('Standard (GStreamer, 4097)')], [5001, 'ServiceApp: GStreamer (5001)'], [5002, 'ServiceApp: exteplayer3 (5002)'], [1, t('Enigma2’s own, like satellite (1)')]],
+          (v) => { set('serviceType', Number(v)); showPlayerWarn(); }),
         playerWarn,
-        h('p', { class: 'hint' }, t('If channels do not start or they stutter, try another player. 5001 and 5002 need the ServiceApp plugin.'))),
+        h('p', { class: 'hint' }, t('If channels do not start or they stutter, try another player. 5001 and 5002 need the ServiceApp plugin. 1 zaps fast and records like satellite, but plays MPEG-TS only.'))),
       h('div', { class: 'field' }, h('label', {}, t('Xtream stream format')),
-        sel(s.streamFormat, [['ts', t('MPEG-TS (usually better)')], ['m3u8', 'HLS (m3u8)']], (v) => { s.streamFormat = v; }),
+        sel(now('streamFormat'), [['ts', t('MPEG-TS (usually better)')], ['m3u8', 'HLS (m3u8)']], (v) => set('streamFormat', v)),
         h('p', { class: 'hint' }, t('Takes effect after the next playlist update.'))),
       h('div', { class: 'field' }, h('label', {}, t('Where lists appear on the TV')),
-        sel(s.bouquetsOnTop ? 'top' : 'bottom', [['top', t('Before the others (satellite below)')], ['bottom', t('After the others')]],
-          (v) => { s.bouquetsOnTop = v === 'top'; }))),
+        sel(now('bouquetsOnTop') ? 'top' : 'bottom', [['top', t('Before the others (satellite below)')], ['bottom', t('After the others')]],
+          (v) => set('bouquetsOnTop', v === 'top')))),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Playlist updates')),
-      h('div', { class: 'field' }, h('label', {}, t('Update automatically')), sel(s.refreshHour, hours, (v) => { s.refreshHour = Number(v); }),
-        h('p', { class: 'hint' }, t('The receiver downloads the playlists and the guide by itself and updates the lists on the TV. Works as long as the receiver is not fully switched off.')))),
+      h('div', { class: 'field' }, h('label', {}, t('Update automatically')), sel(now('refreshHour'), hours, (v) => set('refreshHour', Number(v))),
+        h('p', { class: 'hint' }, t('The receiver downloads the playlists and the guide by itself and updates the lists on the TV. Works as long as the receiver is not fully switched off.'))),
+      h('div', { class: 'field' }, h('label', {}, t('Days of the programme guide')), sel(now('epgDays'), days, (v) => set('epgDays', Number(v))),
+        h('p', { class: 'hint' }, t('Fewer days keep the guide small, which helps receivers with little memory.'))),
+      h('div', { class: 'field' }, h('label', {}, t('Name sent to the provider')), agent, agentText,
+        h('p', { class: 'hint' }, t('Change it only if the provider refuses the playlist or the guide (error 403).'))),
+      h('label', { class: 'check' }, check('insecureTls'),
+        h('span', {}, t('Do not verify HTTPS certificates'), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
+          t('Turn on only if a playlist fails to download because of a certificate error.'))))),
     epgCard(),
     piconCard(),
-    tmdbCard(),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Logo settings')),
-      h('label', { class: 'check', style: 'margin-bottom:14px' }, picons, h('span', {}, t('Show channel logos on the TV'))),
+      h('label', { class: 'check', style: 'margin-bottom:14px' }, check('picons'), h('span', {}, t('Show channel logos on the TV'))),
       h('div', { class: 'field' }, h('label', {}, t('Picon folder')), text('piconDir', { placeholder: (S.picons && S.picons.dir) || t('detected automatically') }),
         h('p', { class: 'hint' }, t('Usually leave this empty: BuketMatik puts the logos where Enigma2 already looks for picons (for example next to the satellite picons on a USB stick).')))),
+    tmdbCard(),
     h('div', { class: 'card section-card' },
       h('h2', {}, t('Receiver connection')),
       S.tabletUrl && h('p', { class: 'hint' }, tx('Address for tablets and computers: {url}. You can also find it with a QR code on the TV: Menu → Plugins → BuketMatik.',
         { url: h('strong', {}, S.tabletUrl) })),
-      h('div', { class: 'field' }, h('label', {}, t('OpenWebif address')), text('webifUrl', { type: 'url', placeholder: 'http://127.0.0.1' }),
-        h('p', { class: 'hint' }, t('Usually no need to change: {url}', { url: 'http://127.0.0.1' }))),
+      h('div', { class: 'field' }, h('label', {}, t('Address of the receiver’s own web interface')), text('webifUrl', { type: 'url', placeholder: 'http://127.0.0.1' }),
+        h('p', { class: 'hint' }, t('OpenWebif, or the web interface of DreamOS. Usually no need to change: {url}', { url: 'http://127.0.0.1' }))),
       h('div', { class: 'field-row' },
-        h('div', { class: 'field' }, h('label', {}, t('OpenWebif username')), text('webifUser', { placeholder: t('if login is enabled') })),
-        h('div', { class: 'field' }, h('label', {}, t('OpenWebif password')), text('webifPassword', { type: 'password' }))),
-      h('label', { class: 'check' }, insecure,
-        h('span', {}, t('Do not verify HTTPS certificates'), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0' },
-          t('Turn on only if a playlist fails to download because of a certificate error.'))))),
-    h('div', { class: 'actions' }, save),
-    h('p', { class: 'hint', style: 'margin-top:24px' }, `BuketMatik ${S.version}`));
+        h('div', { class: 'field' }, h('label', {}, t('Its username')), text('webifUser', { placeholder: t('if login is enabled') })),
+        h('div', { class: 'field' }, h('label', {}, t('Its password')), text('webifPassword', { type: 'password' })))),
+    settingsFileCard(),
+    h('p', { class: 'hint', style: 'margin-top:24px' }, `BuketMatik ${S.version}`),
+    bar);
 }
 
 // ---------------------------------------------------------------- TMDB
@@ -1588,9 +1732,9 @@ async function viewTMDBMatch() {
 
   const find = async () => {
     const text = q.value.trim();
-    if (!text) { q.focus(); return; }
     const my = ++token;
     detail.replaceChildren();
+    if (text.length < 2) { results.replaceChildren(h('p', { class: 'hint' }, t('Type at least two letters.'))); q.focus(); return; }
     results.replaceChildren(h('div', { class: 'loading' }, spinner()));
     try {
       const res = await api.get(`/api/catalog/${encodeURIComponent(source)}/search?type=${type}&q=${encodeURIComponent(text)}`);
@@ -1628,20 +1772,21 @@ async function viewTMDBMatch() {
 document.documentElement.classList.toggle('channel-popovers', hasChannelPopovers);
 window.addEventListener('scroll', closeChannelMenu, { passive: true });
 window.addEventListener('resize', closeChannelMenu);
-channelPhone.addEventListener('change', () => {
+onMedia(channelPhone, () => {
   closeChannelMenu();
   const [tab, sub] = route();
   if (S && hasChannelPopovers && (tab === 'channels' || (tab === 'lists' && sub && sub !== 'receiver'))) render();
 });
+onMedia(sidebar, markNav);
 
 // Reserve the actual panel height, including wrapped copy and safe-area padding.
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty('--apply-h', `${$('#applybar').getBoundingClientRect().height}px`);
-}).observe($('#applybar'));
+const reservePanel = () => document.documentElement.style.setProperty('--apply-h', `${$('#applybar').getBoundingClientRect().height}px`);
+if (window.ResizeObserver) new ResizeObserver(reservePanel).observe($('#applybar'));
+else new MutationObserver(reservePanel).observe($('#applybar'), { childList: true });
 
 for (const a of document.querySelectorAll('.nav a')) a.prepend(icon(a.dataset.icon));
 // A stale search would hide the group or playlist the user just opened.
-window.addEventListener('hashchange', () => { closeChannelMenu(); ui.q = ''; window.scrollTo(0, 0); render(); });
+window.addEventListener('hashchange', () => { closeChannelMenu(); for (const close of [...dialogs]) close(); ui.q = ''; window.scrollTo(0, 0); render(); });
 
 // index.html carries the English text; translate it once the language is known.
 // ---------------------------------------------------------------- theme
@@ -1661,7 +1806,7 @@ function applyTheme(mode) {
 function initTheme() {
   let mode = THEMES.includes(store.get('theme')) ? store.get('theme') : 'auto';
   applyTheme(mode);
-  $('#theme-toggle')?.addEventListener('click', () => {
+  $('#theme-toggle').addEventListener('click', () => {
     mode = THEMES[(THEMES.indexOf(mode) + 1) % THEMES.length];
     store.set('theme', mode);
     applyTheme(mode);
@@ -1679,15 +1824,38 @@ function tile(iconName, label, value, sub, tone, onclick) {
       sub && h('div', { class: 'tile-sub' }, sub)));
 }
 
+// The button next to a problem (Summary.Fixes in app/info.go).
+function fixButton(fix) {
+  const run = {
+    apply: [t('Send to TV'), 'send', async () => { await api.post('/api/apply'); toast(t('Done! Lists updated on the TV')); }],
+    'all-lists': [t('Show all lists'), 'list', system.showAllLists],
+    'restart-gui': [t('Restart interface'), 'power', system.restartGUI],
+    serviceapp: [t('Install ServiceApp'), 'download', async () => { await system.installHelper('serviceapp'); go('system'); }],
+    sources: [t('Playlists'), 'link', () => go('sources')],
+    settings: [t('Settings'), 'sliders', () => go('settings')],
+    system: [t('System'), 'cpu', () => go('system')],
+  }[fix];
+  if (!run) return null;
+  const btn = h('button', { class: 'btn btn-sm', onclick: async () => {
+    btn.disabled = true;
+    try { await run[2](); } catch (e) { fail(e); }
+    btn.disabled = false;
+    await refreshState(false).catch(() => {});
+    if (route()[0] === 'home') render();
+  } }, icon(run[1]), run[0]);
+  return btn;
+}
+
 // The summary is the same one the TV plugin shows; its texts and problems
 // (playlist errors, expiring subscriptions, the player, send to TV) come
 // from the receiver already worded.
 async function viewHome() {
   const sum = await api.get('/api/summary').catch(() => null) || {};
   const problems = sum.problems || [];
+  const fixes = sum.fixes || {};
   const st = S.settings.serviceType;
-  const player = st === 4097 ? 'GStreamer' : st === 5002 ? 'exteplayer3' : 'ServiceApp GStreamer';
-  const playerMissing = st !== 4097 && !S.serviceAppInstalled;
+  const player = { 1: 'Enigma2', 4097: 'GStreamer', 5001: 'ServiceApp GStreamer', 5002: 'exteplayer3' }[st];
+  const playerMissing = (st === 5001 || st === 5002) && !S.serviceAppInstalled;
   const refreshAll = async (btn) => {
     btn.disabled = true;
     try { await api.post('/api/refresh-all'); toast(t('Refreshing playlists…')); } catch (e) { fail(e); }
@@ -1695,6 +1863,8 @@ async function viewHome() {
     refreshState().catch(() => {});
   };
   const empty = S.sources.length === 0;
+  const listed = S.bouquets.reduce((n, b) => n + b.count, 0);
+  const noImporter = !S.epgImportInstalled && listed > 0;
   return h('section', { class: 'home' },
     h('div', { class: 'hero card' },
       h('div', { class: 'hero-text' },
@@ -1703,27 +1873,36 @@ async function viewHome() {
           ? t('Add a playlist or load a settings file to get started.')
           : t('{lists} with {channels} on the receiver.', { lists: tn(S.bouquets.length, '{n} list', '{n} lists'), channels: channelsWord(sum.channels || 0) }))),
       // Send to TV is in the bar at the bottom whenever there is something to send.
-      !empty && h('div', { class: 'actions' },
-        h('button', { class: 'btn', disabled: !!sum.refreshing, onclick: (ev) => refreshAll(ev.currentTarget) }, icon('refresh'), t('Refresh playlists')))),
+      h('div', { class: 'actions' }, empty
+        ? h('button', { class: 'btn btn-primary', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist'))
+        : h('button', { class: 'btn', disabled: !!sum.refreshing, onclick: (ev) => refreshAll(ev.currentTarget) }, icon('refresh'), t('Refresh playlists')))),
+    S.update && h('div', { class: 'card notice update', role: 'status' }, icon('download'), h('span', {}, t('BuketMatik {version} is available.', { version: S.update })),
+      h('button', { class: 'btn btn-sm', onclick: () => go('system') }, t('Update'))),
     problems.length
       ? h('div', { class: 'card notice warn', role: 'status' },
         h('div', { class: 'notice-head' }, icon('alert'), h('strong', {}, t('Needs attention'))),
-        h('ul', {}, problems.map((p) => h('li', {}, p))))
+        h('ul', {}, problems.map((p) => h('li', {}, h('span', {}, p), fixes[p] && fixButton(fixes[p])))))
       : !empty && h('div', { class: 'card notice ok', role: 'status' }, icon('check'), h('span', {}, t('Everything looks fine.'))),
     h('div', { class: 'tiles' },
       tile('link', t('Playlists'), String(S.sources.length),
-        sum.subscription || (sum.lastRefreshText ? t('Updated {when}', { when: sum.lastRefreshText }) : t('None yet')), '', () => go('sources')),
+        sum.subscription || (empty ? t('None yet') : sum.lastRefreshText ? t('Updated {when}', { when: sum.lastRefreshText }) : channelsWord(S.sources.reduce((n, s) => n + (s.channelCount || 0), 0))), '', () => go('sources')),
       tile('list', t('My lists'), String(S.bouquets.length), channelsWord(sum.channels || 0), '', () => go('lists')),
       tile('tv', t('On the TV'), S.dirty ? t('Changes are waiting') : sum.lastApplyText ? t('Up to date') : t('Not sent yet'),
         sum.lastApplyText ? t('Sent {when}', { when: sum.lastApplyText }) : '', S.dirty || sum.lastApplyError ? 'warn' : sum.lastApplyText ? 'ok' : ''),
-      tile('pulse', t('Programme guide'), S.epg && S.epg.wanted ? `${S.epg.matched} / ${S.epg.wanted}` : '—', sum.epgText || '', '', () => go('settings')),
-      tile('play', t('Player'), player, `${st}${playerMissing ? ` · ${t('falls back to 4097')}` : ''}`, playerMissing ? 'warn' : '', () => go('settings'))),
-    h('div', { class: 'card section-card' },
+      tile('pulse', t('Programme guide'), S.epg && S.epg.wanted ? `${S.epg.matched} / ${S.epg.wanted}` : '—',
+        noImporter ? t('EPGImport is missing on the receiver') : sum.epgText || '', noImporter ? 'warn' : '', () => (S.epg && S.epg.wanted > S.epg.matched ? go('settings', 'guide') : go('settings'))),
+      tile('play', t('Player'), player || String(st), `${st}${playerMissing ? ` · ${t('falls back to 4097')}` : ''}`, playerMissing ? 'warn' : '', () => go('settings')),
+      tile('cpu', t('System'), `BuketMatik ${S.version}`, S.update ? t('Version {version} is available', { version: S.update }) : t('Receiver, backup, updates, log'), S.update ? 'warn' : '', () => go('system'))),
+    empty && h('div', { class: 'card section-card' },
       h('h2', {}, t('Quick start')),
+      h('ol', { class: 'steps' },
+        h('li', {}, t('Add your provider’s playlist: a link, a file, Xtream login or a Stalker portal with its MAC address.')),
+        h('li', {}, t('BuketMatik loads the channels, makes one list per group and sends them to the TV by itself.')),
+        h('li', {}, t('On the TV, press the channel list button and choose a list.'))),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist')),
+        h('button', { class: 'btn btn-primary', onclick: () => go('sources', 'new') }, icon('plus'), t('Add playlist')),
         h('button', { class: 'btn', onclick: () => pickSettingsFile() }, icon('upload'), t('Import settings file')),
-        !empty && h('a', { class: 'btn', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Export settings (download)')))));
+        h('button', { class: 'btn', onclick: () => go('system') }, icon('refresh'), t('Restore a backup')))));
 }
 
 // ---------------------------------------------------------------- settings file
@@ -1738,9 +1917,9 @@ function pickSettingsFile() {
     input.remove();
     if (!file) return;
     try {
-      const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body: await file.text() });
+      const res = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body: file });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error((data && data.error) || t('Error {status}', { status: res.status }));
+      if (!res.ok) throw requestError(res, data);
       toast(t('Settings imported: the playlists are refreshed and sent to the TV.'));
       await refreshState();
     } catch (e) { fail(e); }
@@ -1753,7 +1932,8 @@ function settingsFileCard() {
   return h('div', { class: 'card section-card' },
     h('h2', {}, t('Settings file (import / export)')),
     h('p', { class: 'hint' }, t('Export downloads all playlists, automatic lists and settings of this receiver as buketmatik-config.xml. Import it on the next receiver, or here after editing it.')),
-    h('p', { class: 'hint' }, t('Everything can also be entered by hand on these pages. An import adds and updates the playlists in the file; playlists added by hand stay.')),
+    h('p', { class: 'hint' }, t('Everything can also be entered by hand on these pages. An import adds and updates the playlists in the file; playlists added by hand stay.'), ' ',
+      tx('Lists you made by hand are not in this file: for those, use the {backup}.', { backup: h('a', { href: '#/system' }, t('backup under System')) })),
     h('p', { class: 'hint warn-text' }, t('The file contains MAC addresses and passwords: keep it private.')),
     h('div', { class: 'actions' },
       h('a', { class: 'btn btn-primary', href: '/api/config/export', download: 'buketmatik-config.xml' }, icon('download'), t('Export (download)')),
@@ -1779,7 +1959,7 @@ function languageCard() {
 }
 
 function translatePage() {
-  const tabs = { home: t('Overview'), channels: t('Channels'), lists: t('My lists'), sources: t('Playlists'), settings: t('Settings') };
+  const tabs = { home: t('Overview'), channels: t('Channels'), lists: t('My lists'), sources: t('Playlists'), settings: t('Settings'), system: t('System') };
   for (const a of document.querySelectorAll('.nav a')) {
     if (tabs[a.dataset.tab]) a.replaceChildren(icon(a.dataset.icon), tabs[a.dataset.tab]);
   }
@@ -1787,18 +1967,24 @@ function translatePage() {
   if (loading) loading.textContent = t('Loading…');
 }
 
-(async function boot() {
-  await loadLanguage();
-  translatePage();
-  initTheme();
+// Keeps trying: the receiver may still be starting.
+async function start() {
   try {
     await refreshState(false);
   } catch (e) {
     $('#view').replaceChildren(emptyState(t('No connection to BuketMatik'), t('Check that the receiver is on and the tablet is on the same Wi-Fi network.'),
       h('button', { class: 'btn btn-primary', onclick: () => location.reload() }, t('Retry'))));
+    setTimeout(start, 5000);
     return;
   }
   render();
   pollState();
   pollBox();
+}
+
+(async function boot() {
+  await loadLanguage();
+  translatePage();
+  initTheme();
+  start();
 })();

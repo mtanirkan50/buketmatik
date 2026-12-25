@@ -110,6 +110,12 @@ func TestAutomaticListsSetByHand(t *testing.T) {
 	if s := exported.Suppliers[0]; s.AllBouquet != "1" || s.BouquetPrefix != "IPTV" || s.IncludeGroups != "TR*" || s.ExcludeGroups != "*Adult*" {
 		t.Fatalf("exported %+v", s)
 	}
+	// They are on the TV without another step.
+	a.Wait()
+	index, _ := os.ReadFile(filepath.Join(dir, "enigma2", "bouquets.tv"))
+	if n := strings.Count(string(index), "userbouquet.buketmatik_"); n != 2 || a.View().Dirty {
+		t.Fatalf("%d lists on the TV, unsent changes %v:\n%s", n, a.View().Dirty, index)
+	}
 
 	// Without "Auto" (an older page) the lists stay; switched off they go.
 	a.mu.Lock()

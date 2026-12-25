@@ -34,12 +34,36 @@ class CatalogPlayerTest(unittest.TestCase):
                 self.current = ref
         session = Session()
         session.nav = Nav()
-        config.usage.last_movie_played.value = "previous-movie"
+        if not harness.OLD:
+            config.usage.last_movie_played.value = "previous-movie"
         player = CatalogPlayer(session, eServiceReference(4097,0,"http://test/movie?secret=token"))
         player.leavePlayer()
         self.assertEqual(session.nav.current, "previous-tv")
-        self.assertEqual(config.usage.last_movie_played.value, "previous-movie")
+        if not harness.OLD:
+            self.assertEqual(config.usage.last_movie_played.value, "previous-movie")
         self.assertFalse(player.ENABLE_RESUME_SUPPORT)
+
+    def test_back_leaves_the_player_on_images_where_it_only_hides_the_bar(self):
+        from catalog_player import CatalogPlayer
+        from enigma import eServiceReference
+        class Nav(object):
+            def getCurrentlyPlayingServiceOrGroup(self):
+                return "previous-tv"
+            def playService(self, ref):
+                pass
+        session = Session()
+        session.nav = Nav()
+        player = CatalogPlayer(session, eServiceReference(4097, 0, "http://test/movie.mp4"))
+        if not harness.OLD:
+            self.assertNotIn("buketmatik_back", player, "the image's own key leaves")
+            return
+        back = player["buketmatik_back"].actions["cancel"]
+        player.shown = True
+        back()
+        self.assertFalse(player.shown)
+        self.assertFalse(hasattr(player, "closed_with"), "the first press hides the bar")
+        back()
+        self.assertTrue(hasattr(player, "closed_with"))
 
     def test_an_early_end_reports_failure_and_a_late_one_does_not(self):
         import catalog_player

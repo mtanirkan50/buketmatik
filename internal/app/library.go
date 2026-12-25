@@ -117,7 +117,7 @@ func (a *App) SaveLibrary() error {
 		a.lib.timer.Stop()
 		a.lib.timer = nil
 	}
-	if !a.lib.dirty {
+	if !a.lib.dirty || a.frozen.Load() {
 		a.mu.Unlock()
 		return nil
 	}
@@ -600,4 +600,30 @@ func (a *App) homeNow(cards []CatalogCard) {
 			cards[i].Now = &e
 		}
 	}
+}
+
+// ForgetRecent takes a row off the recents by its persistent id; "" clears
+// them all.
+func (a *App) ForgetRecent(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	kept := []LibraryEntry{}
+	if id != "" {
+		if kept = keepEntries(a.lib.Recent, func(e LibraryEntry) bool { return e.ID != id }); len(kept) == len(a.lib.Recent) {
+			return ErrNotFound
+		}
+	}
+	if len(kept) != len(a.lib.Recent) {
+		a.lib.Recent = kept
+		a.libraryChangedLocked()
+	}
+	return nil
+}
+
+func (a *App) clearLibrary() {
+	a.mu.Lock()
+	a.lib.Favorites, a.lib.Recent = []LibraryEntry{}, []LibraryEntry{}
+	a.libraryChangedLocked()
+	a.mu.Unlock()
+	a.SaveLibrary()
 }

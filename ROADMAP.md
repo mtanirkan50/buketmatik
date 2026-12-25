@@ -2,7 +2,7 @@
 
 [README](README.md) · [Features](docs/features.md) · [Development](docs/development.md)
 
-This document separates implemented features, simulator checks and real receiver validation. The current release is **0.11.2**, combining the EPG-key integration, EPGImport IPTV references and separate Dreambox/Vu+ builds. Completed implementation does not imply that every playback or physical-remote check has passed.
+This document separates implemented features, simulator checks and real receiver validation. The current release is **1.1.0** ([release notes](docs/releases/v1.1.0.md)). The numbers up to 0.13 are milestones from the time when BuketMatik was called Dreaminator; what they describe is part of 1.x where it says *Implemented*. Completed implementation does not imply that every playback or physical-remote check has passed.
 
 ## Release overview
 
@@ -21,6 +21,8 @@ This document separates implemented features, simulator checks and real receiver
 | 0.11 | M3U catch-up | Implemented and installed; picture/audio/seeking checks pending |
 | 0.12 | Xtream and M3U movies/series | Planned |
 | 0.13 | Playback progress, watched flags and resume | Planned |
+| 1.0 | BuketMatik: every opkg image and DreamOS, three CPUs, installer, languages, config.xml, web login | Released |
+| 1.1 | Complete web interface, automatic installation and updates, plugin link, backup, guide by channel | Released; most receivers and images still untested on hardware |
 
 ## v0.2–v0.6: foundations
 
@@ -157,7 +159,7 @@ Implemented 2026-10-05. The catalog guide comes from the service, rather than `e
 - [x] Live-row title/progress, right-side now/next details after 400 ms of idle focus, stale-response rejection and minute updates outside playback.
 - [x] Daily guide with EPG/Info, day paging, current-programme focus, OK playback, Back restoration and retry.
 - [x] Missing guide distinguished from failed loading; Go/Python 2.7/3 and simulator integration checks.
-- [ ] Manual EPG matching.
+- [x] Manual EPG matching (1.1, web interface).
 
 ### Index benchmarks, 2026-10-05
 
@@ -326,11 +328,13 @@ Applies to Stalker, M3U and Xtream once their video catalogs exist.
 
 ## Later
 
-- Tablet archive badges and Watch on TV for past programmes using the same `/play` start parameter.
-- Tablet video favorites, resume and continue-watching; possibly a local VOD resolver and session-start observer for playback launched outside the catalog.
-- Search entry from the tablet/phone keyboard.
-- Manual EPG channel matching and `.xz` guides.
-- Per-stream `#EXTVLCOPT` User-Agent/Referer handling.
+Done in 1.1: past programmes, films, episodes and library favorites played on the TV from the web interface; manual guide matching; per-stream `#EXTVLCOPT`/`#EXTHTTP` headers.
+
+- Resume and continue-watching; possibly a local VOD resolver and session-start observer for playback launched outside the catalog.
+- `.xz` guides.
+- An opkg/apt feed, so that images can update BuketMatik with their own menu.
+- Signed releases.
+- Radio bouquets.
 - Add new entries to existing receiver bouquets (view/edit/remove/copy/undo already exist).
 - Optional Android WebView wrapper with receiver discovery.
 - Optional remote support over a private VPN.

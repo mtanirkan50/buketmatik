@@ -7,12 +7,12 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/buketmatik -listen :8088 -data /etc/buketmatik -log /tmp/buketmatik.log
-# Background work (EPG filtering, artwork, portal pages) must not take the
-# CPU from the Enigma2 interface or the stream player.
-Nice=10
-Restart=on-failure
+# The port is in /etc/buketmatik/port; without that file it is 8088.
+ExecStart=/usr/bin/buketmatik -data /etc/buketmatik -log /tmp/buketmatik.log
+Restart=always
 RestartSec=5
+# Updates are installed by a copy of the service, which has to outlive it.
+KillMode=process
 
 [Install]
 WantedBy=multi-user.target

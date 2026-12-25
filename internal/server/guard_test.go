@@ -2,12 +2,17 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testPassword = "s3cretpass"
@@ -23,6 +28,9 @@ func guarded() http.Handler {
 func do(h http.Handler, method, target, remote string, setup func(*http.Request)) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, target, nil)
 	r.RemoteAddr = remote
+	if isLoopback(remote) {
+		r.Host = "127.0.0.1:8088"
+	}
 	if setup != nil {
 		setup(r)
 	}
@@ -53,11 +61,11 @@ func TestGuardTellsTheReceiverTheLogin(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d", w.Code)
 	}
-	var got map[string]string
+	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["user"] != WebUser || got["password"] != testPassword {
+	if got["user"] != WebUser || got["password"] != testPassword || got["own"] != false {
 		t.Fatalf("login = %v", got)
 	}
 }
@@ -170,6 +178,51 @@ func TestLoadOrCreatePassword(t *testing.T) {
 	}
 	if own, _ := LoadOrCreatePassword(file); own != "my own pass" {
 		t.Fatalf("own password = %q", own)
+	}
+}
+
+// A flash without room must not keep the web interface away: the password is
+// good until the next start, and the TV shows it.
+func TestPasswordThatCannotBeSaved(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g, err := NewGuard(http.NotFoundHandler(), filepath.Join(blocked, "web-password"), nil)
+	if g == nil || err == nil {
+		t.Fatalf("guard = %v, err = %v", g, err)
+	}
+	if len(g.password) != 12 || len(g.key) != 32 || g.own {
+		t.Fatalf("password %q, key of %d bytes, own %v", g.password, len(g.key), g.own)
+	}
+}
+
+// A handler that needs no body answers once the whole request is there:
+// ending the connection earlier resets it, and the plugin sees an error
+// instead of the answer.
+func TestAnswersWaitForTheBody(t *testing.T) {
+	g, err := NewGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "saved") }),
+		filepath.Join(t.TempDir(), "web-password"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(g)
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "POST /api/catalog/close HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: 2\r\n\r\n")
+	conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, err := conn.Read(make([]byte, 1)); n != 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("answered without the body: %d, %v", n, err)
+	}
+	fmt.Fprint(conn, "{}")
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	answer, err := io.ReadAll(conn)
+	if err != nil || !strings.HasPrefix(string(answer), "HTTP/1.1 200 ") || !strings.HasSuffix(string(answer), "saved") {
+		t.Fatalf("%q, %v", answer, err)
 	}
 }
 

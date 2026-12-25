@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"buketmatik/internal/enigma"
 )
@@ -21,11 +22,17 @@ http://h/1.ts
 http://h/2.ts
 `
 
-const testGuide = `<tv>
+// at is an XMLTV time some hours from now: the guide leaves out what is
+// further away than the days asked for.
+func at(hours int) string {
+	return time.Now().UTC().Add(time.Duration(hours) * time.Hour).Format("20060102150405 +0000")
+}
+
+var testGuide = `<tv>
 <channel id="one"><display-name>One</display-name></channel>
 <channel id="two"><display-name>Два</display-name></channel>
-<programme start="20990101000000 +0000" stop="20990101010000 +0000" channel="one"><title>A</title></programme>
-<programme start="20990101000000 +0000" stop="20990101010000 +0000" channel="two"><title>B</title></programme>
+<programme start="` + at(1) + `" stop="` + at(2) + `" channel="one"><title>A</title></programme>
+<programme start="` + at(1) + `" stop="` + at(2) + `" channel="two"><title>B</title></programme>
 </tv>`
 
 func TestEndToEnd(t *testing.T) {
@@ -52,7 +59,7 @@ func TestEndToEnd(t *testing.T) {
 	if err := a.RefreshSource(ctx, "s1"); err != nil {
 		t.Fatal(err)
 	}
-	page := a.Channels("s1", "", "", 0)
+	page := a.Channels("s1", "", "", 0, 0)
 	if page.Total != 2 {
 		t.Fatalf("channels = %+v", page)
 	}
@@ -152,7 +159,7 @@ func TestUploadedPlaylist(t *testing.T) {
 	if _, err := a.ReplaceUpload(src.ID, strings.NewReader("garbage")); err == nil {
 		t.Fatal("broken replacement must be rejected")
 	}
-	if page := a.Channels(src.ID, "", "", 0); page.Total != 1 {
+	if page := a.Channels(src.ID, "", "", 0, 0); page.Total != 1 {
 		t.Fatalf("channels after failed replace = %d", page.Total)
 	}
 
@@ -181,11 +188,11 @@ func TestSeveralGuides(t *testing.T) {
 	// The first guide knows only "one"; the backup knows both. "one" must
 	// come from the first guide only, "two" from the backup.
 	os.WriteFile(filepath.Join(dir, "g1.xml"), []byte(`<tv><channel id="one"><display-name>Один</display-name></channel>
-<programme start="20990101000000 +0000" stop="20990101010000 +0000" channel="one"><title>from g1</title></programme></tv>`), 0o644)
+<programme start="`+at(1)+`" stop="`+at(2)+`" channel="one"><title>from g1</title></programme></tv>`), 0o644)
 	os.WriteFile(filepath.Join(dir, "g2.xml"), []byte(`<tv><channel id="one"><display-name>Один</display-name></channel>
 <channel id="two"><display-name>Два</display-name></channel>
-<programme start="20990101000000 +0000" stop="20990101010000 +0000" channel="one"><title>from g2</title></programme>
-<programme start="20990101000000 +0000" stop="20990101010000 +0000" channel="two"><title>two from g2</title></programme></tv>`), 0o644)
+<programme start="`+at(1)+`" stop="`+at(2)+`" channel="one"><title>from g2</title></programme>
+<programme start="`+at(1)+`" stop="`+at(2)+`" channel="two"><title>two from g2</title></programme></tv>`), 0o644)
 	pl := fmt.Sprintf("#EXTM3U url-tvg=\"file://%s/g1.xml,file://%s/g2.xml\"\n#EXTINF:-1 tvg-id=\"one\",Один\nhttp://h/1.ts\n#EXTINF:-1,Два\nhttp://h/2.ts\n", dir, dir)
 	os.MkdirAll(filepath.Join(dir, "epgimport"), 0o755)
 
@@ -201,7 +208,7 @@ func TestSeveralGuides(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refs []ChannelRef
-	for _, c := range a.Channels(src.ID, "", "", 0).Items {
+	for _, c := range a.Channels(src.ID, "", "", 0, 0).Items {
 		refs = append(refs, ChannelRef{Source: c.Source, ID: c.ID})
 	}
 	a.ModifyBouquet(a.st.Bouquets[0].ID, refs, nil)
