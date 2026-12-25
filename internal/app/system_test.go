@@ -37,23 +37,28 @@ func TestDiagnosticsHoldNoLogins(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Providers that put the login into the path or into the file's name.
-	for name, urls := range map[string][2]string{
-		"Path":  {"http://path.example/playlist/pfadnutzer/pfadgeheim/m3u_plus?output=ts", "http://path.example/xmltv.php?type=xmltv&username=epgnutzer&password=epggeheim"},
-		"Token": {"https://token.example/T0KENabcdef/list.m3u", ""},
-		"File":  {"https://file.example/tv_channels_dateinutzer_plus.m3u", ""},
+	for _, p := range []SourceInput{
+		{Name: "Token", URL: "https://token.example/T0KENabcdef/list.m3u"},
+		{Name: "File", URL: "https://file.example/tv_channels_dateinutzer_plus.m3u"},
+		{Name: "Path", URL: "http://path.example/playlist/pfadnutzer/pfadgeheim/m3u_plus?output=ts", EPGURL: "http://path.example/xmltv.php?type=xmltv&username=epgnutzer&password=epggeheim"},
 	} {
-		if _, err := b.AddSource(SourceInput{Name: name, Type: "m3u", URL: urls[0], EPGURL: urls[1]}); err != nil {
+		p.Type = "m3u"
+		if _, err := b.AddSource(p); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// Guides that the playlists name themselves: one in use, and one that is
+	// not, because the user entered another.
 	b.mu.Lock()
-	b.st.Sources[len(b.st.Sources)-1].DetectedEPGURLs = []string{"http://guide.example/epg/gefunden99/guide.xml.gz"}
+	n := len(b.st.Sources)
+	b.st.Sources[n-2].DetectedEPGURLs = []string{"http://guide.example/epg/gefunden99/guide.xml.gz"}
+	b.st.Sources[n-1].DetectedEPGURLs = []string{"http://unused.example/epg/unbenutzt55/guide.xml.gz"}
 	b.mu.Unlock()
 	s := b.settings()
 	s.WebifUser, s.WebifPassword = "root", "webif-pass"
 	b.UpdateSettings(s)
 	b.Wait()
-	io.WriteString(logs, "Get \"http://path.example/playlist/pfadnutzer/pfadgeheim/m3u_plus?output=ts\": refused; T0KENabcdef gefunden99\n")
+	io.WriteString(logs, "Get \"http://path.example/playlist/pfadnutzer/pfadgeheim/m3u_plus?output=ts\": refused; T0KENabcdef gefunden99 unbenutzt55\n")
 	io.WriteString(logs, "GET http://x.example/live/benutzer77/geheim88/12.ts failed\n")
 	io.WriteString(logs, "portal says 00:1A:79:AB:CD:EF is unknown, serial SN-SECRET-1, webif-pass\n")
 	b.PluginPoll(PluginPoll{Info: pluginReport()})
@@ -79,13 +84,13 @@ func TestDiagnosticsHoldNoLogins(t *testing.T) {
 	}
 	for name, text := range all {
 		for _, secret := range []string{"00:1A:79:AB:CD:EF", "AB:CD:EF", "SN-SECRET-1", "benutzer77", "geheim88", "webif-pass", "pfadnutzer", "pfadgeheim",
-			"epgnutzer", "epggeheim", "T0KENabcdef", "dateinutzer", "gefunden99"} {
+			"epgnutzer", "epggeheim", "T0KENabcdef", "dateinutzer", "gefunden99", "unbenutzt55"} {
 			if strings.Contains(strings.ToUpper(text), strings.ToUpper(secret)) {
 				t.Errorf("%s tells %s", name, secret)
 			}
 		}
 	}
-	for _, host := range []string{"path.example", "token.example", "file.example", "guide.example"} {
+	for _, host := range []string{"path.example", "token.example", "file.example", "guide.example", "unused.example"} {
 		if !strings.Contains(all["state.json"], host) {
 			t.Errorf("state.json does not name %s", host)
 		}

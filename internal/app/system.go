@@ -17,6 +17,7 @@ import (
 
 	"buketmatik/internal/box"
 	"buketmatik/internal/i18n"
+	"buketmatik/internal/playlist"
 	"buketmatik/internal/redact"
 )
 
@@ -245,7 +246,10 @@ func (a *App) secrets() []string {
 	out := []string{a.st.Settings.WebifPassword, a.st.TMDB.APIKey}
 	for _, s := range a.st.Sources {
 		out = append(out, s.Username, s.Password, s.MAC, strings.ReplaceAll(s.MAC, ":", "%3A"), s.Serial, s.DeviceID, s.DeviceID2)
-		for _, address := range append([]string{s.URL, s.Server, s.DetectedEPGURL}, s.epgURLs()...) {
+		// All guide addresses, not only the ones in use: the playlist's own
+		// may stand in the log although the user entered another.
+		addresses := append([]string{s.URL, s.Server}, playlist.SplitURLs(s.EPGURL+" "+s.DetectedEPGURL)...)
+		for _, address := range append(addresses, s.DetectedEPGURLs...) {
 			out = append(out, redact.Parts(address)...)
 		}
 		if s.Stalker != nil {
