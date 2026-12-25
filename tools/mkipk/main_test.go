@@ -313,7 +313,12 @@ func TestBuildPackages(t *testing.T) {
 				}
 				// Old opkg builds do not create missing parents while
 				// unpacking: every folder comes before what it holds.
-				seen := map[string]bool{}
+				seen := map[string]bool{"./": format == "ipk"}
+				for _, archive := range []map[string]archiveFile{control, data} {
+					if _, hasRoot := archive["./"]; hasRoot != (format == "deb") {
+						t.Errorf("root folder in %s: %v", format, hasRoot)
+					}
+				}
 				for _, name := range order {
 					if strings.HasSuffix(name, ".pyc") || strings.Contains(name, "__pycache__") {
 						t.Errorf("compiled leftover %s", name)

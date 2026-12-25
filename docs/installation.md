@@ -32,7 +32,7 @@ The installer
 2. reads the CPU with `uname -m` (`mips*` → mipsel; `armv7*`, `armv8l` → ARMv7; `aarch64` → ARM64) and, on DreamOS, the architecture dpkg accepts (`dpkg --print-architecture`);
 3. downloads `https://github.com/mtanirkan50/buketmatik/releases/latest/download/<package>` with curl, wget or Python, and compares it with the release's `SHA256SUMS`;
 4. with `--config`, fetches the settings file and checks it too, before anything is installed;
-5. installs the package with `opkg install --force-reinstall` (after `opkg update`) or `dpkg -i`;
+5. installs the package with `opkg install` (after `opkg update`; with `--force-reinstall` only when this version is installed already) or `dpkg -i`;
 6. asks the running service for its address and prints it with the password. If the service does not answer, it says so and shows its last messages.
 
 It speaks the language of the TV menus (English, Turkish, German). Run it again at any time to update to the latest release.

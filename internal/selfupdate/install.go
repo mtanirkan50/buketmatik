@@ -28,6 +28,9 @@ import (
 type Plan struct {
 	Package string   `json:"package"` // the checked package file
 	Install []string `json:"install"` // command line of the package manager
+	// Again installs a version that the package manager knows already, see
+	// InstallCommands.
+	Again   []string `json:"again,omitempty"`
 	From    string   `json:"from"`
 	To      string   `json:"to"`
 	Summary string   `json:"summary"` // http://127.0.0.1:<port>/api/summary
@@ -69,14 +72,17 @@ func ReadStatus(file string) (Status, bool) {
 	return s, true
 }
 
-// InstallCommand is how the image installs a package file.
-func InstallCommand(manager, file string) []string {
+// InstallCommands are how the image installs a package file, and how it does
+// when its database names that version already: one that did not start and
+// had to make room for the version before. opkg then does nothing without
+// force. With it, some opkg versions remove the old package first, lists and
+// logos included, and leave nothing when they cannot install the new one: so
+// only then.
+func InstallCommands(manager, file string) (install, again []string) {
 	if manager == "dpkg" {
-		return []string{"dpkg", "-i", file}
+		return []string{"dpkg", "-i", file}, nil
 	}
-	// The database may name the version already: one that did not start and
-	// had to make room for the version before.
-	return []string{"opkg", "install", "--force-reinstall", file}
+	return []string{"opkg", "install", file}, []string{"opkg", "install", "--force-reinstall", file}
 }
 
 // Start copies the running program to the plan's folder and lets it carry
@@ -202,16 +208,10 @@ func LoadPlan(file string) (Plan, error) {
 func (a *Applier) Apply(p Plan) error {
 	st := Status{State: "installing", From: p.From, To: p.To}
 	a.status(p, st)
-	out, err := "", error(nil)
-	for try := 1; ; try++ {
-		a.Log.Printf("installing: %s", strings.Join(p.Install, " "))
-		out, err = a.Run(p.Install[0], p.Install[1:]...)
-		a.Log.Printf("%s", strings.TrimSpace(out))
-		if err == nil || !Busy(out) || try >= a.Tries {
-			break
-		}
-		a.Log.Printf("the package manager is busy, trying again")
-		a.Sleep(15 * time.Second)
+	before, _ := os.Stat(p.Binary)
+	out, err := a.install(p.Install)
+	if err == nil && len(p.Again) > 0 && unchanged(before, p.Binary) {
+		out, err = a.install(p.Again)
 	}
 	// Which version answers is what counts: opkg also ends with an error when
 	// another package has a problem.
@@ -255,6 +255,29 @@ func (a *Applier) Apply(p Plan) error {
 		a.clean(p)
 	}
 	return err
+}
+
+// install runs the package manager, and again while it is in use.
+func (a *Applier) install(command []string) (string, error) {
+	for try := 1; ; try++ {
+		a.Log.Printf("installing: %s", strings.Join(command, " "))
+		out, err := a.Run(command[0], command[1:]...)
+		a.Log.Printf("%s", strings.TrimSpace(out))
+		if err == nil || !Busy(out) || try >= a.Tries {
+			return out, err
+		}
+		a.Log.Printf("the package manager is busy, trying again")
+		a.Sleep(15 * time.Second)
+	}
+}
+
+// unchanged tells that the program is still the one from before.
+func unchanged(before os.FileInfo, file string) bool {
+	now, err := os.Stat(file)
+	if before == nil || err != nil {
+		return before == nil && err != nil
+	}
+	return os.SameFile(before, now) && now.Size() == before.Size() && now.ModTime().Equal(before.ModTime())
 }
 
 // putBack replaces the new program with the running copy of the old one. A

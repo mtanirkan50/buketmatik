@@ -291,11 +291,16 @@ explain_config() {
 		"$CONFIG ist keine BuketMatik-Einstellungsdatei (config.xml) oder nicht lesbar. Es wurde nichts installiert."
 }
 
+# replaced: the program is another file than before.
+replaced() {
+	[ "$(ls -li /usr/bin/buketmatik 2>/dev/null)" != "$BEFORE" ]
+}
+
 # installed_anyway: opkg also ends with an error when another package has a
 # problem. Ours is there when its program is a new file and the service
 # answers.
 installed_anyway() {
-	[ "$(ls -li /usr/bin/buketmatik 2>/dev/null)" != "$BEFORE" ] && /usr/bin/buketmatik -ping >/dev/null 2>&1
+	replaced && /usr/bin/buketmatik -ping >/dev/null 2>&1
 }
 
 could_not_install() {
@@ -380,8 +385,12 @@ do_install() {
 		# Fresh lists: the service installs ServiceApp and EPGImport next.
 		say "Updating the package lists (opkg update)..." "Paket listeleri güncelleniyor (opkg update)..." "Paketlisten werden aktualisiert (opkg update)..."
 		opkg update </dev/null >/dev/null 2>&1 || say "Note: opkg update failed." "Not: opkg update başarısız oldu." "Hinweis: opkg update ist fehlgeschlagen."
-		# An older release only when it was asked for.
-		opkg install --force-reinstall ${BUKETMATIK_VERSION:+--force-downgrade} "$FILE" </dev/null || installed_anyway || could_not_install opkg
+		# An older release only when it was asked for. With force some opkg
+		# versions remove the old package first, lists and logos included: so
+		# only for the release that is installed already, where opkg does
+		# nothing without it.
+		opkg install ${BUKETMATIK_VERSION:+--force-downgrade} "$FILE" </dev/null || installed_anyway || could_not_install opkg
+		replaced || opkg install --force-reinstall "$FILE" </dev/null || installed_anyway || could_not_install opkg
 	else
 		dpkg -i "$FILE" </dev/null || installed_anyway || could_not_install dpkg
 	fi

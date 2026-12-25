@@ -291,13 +291,40 @@ func TestOldVersionComesBackWithoutRoom(t *testing.T) {
 	}
 }
 
-func TestInstallCommand(t *testing.T) {
-	// opkg does nothing for a version that its database names already.
-	if got := strings.Join(InstallCommand("opkg", "/tmp/x.ipk"), " "); got != "opkg install --force-reinstall /tmp/x.ipk" {
+func TestInstallCommands(t *testing.T) {
+	install, again := InstallCommands("opkg", "/tmp/x.ipk")
+	if got := strings.Join(install, " ") + ", " + strings.Join(again, " "); got != "opkg install /tmp/x.ipk, opkg install --force-reinstall /tmp/x.ipk" {
 		t.Errorf("opkg: %q", got)
 	}
-	if got := strings.Join(InstallCommand("dpkg", "/tmp/x.deb"), " "); got != "dpkg -i /tmp/x.deb" {
-		t.Errorf("dpkg: %q", got)
+	install, again = InstallCommands("dpkg", "/tmp/x.deb")
+	if got := strings.Join(install, " "); got != "dpkg -i /tmp/x.deb" || again != nil {
+		t.Errorf("dpkg: %q, %q", got, again)
+	}
+}
+
+// Some opkg versions remove the old package before a forced installation:
+// it is forced only when opkg did nothing, because its database names the
+// version already.
+func TestForceOnlyForAKnownVersion(t *testing.T) {
+	for known, want := range map[bool]string{false: "opkg install", true: "opkg install, opkg install --force-reinstall"} {
+		var r *receiver
+		r, a := newReceiver(t, func(n int) (string, error, string) {
+			if known && n == 1 {
+				return "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date.", nil, "1.0.0"
+			}
+			os.WriteFile(r.plan.Binary, []byte("the new program"), 0o755)
+			return "Configuring enigma2-plugin-extensions-buketmatik.", nil, "1.1.0"
+		})
+		r.plan.Install, r.plan.Again = InstallCommands("opkg", r.plan.Package)
+		if err := a.Apply(r.plan); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.ReplaceAll(strings.Join(r.calls, ", "), " "+r.plan.Package, ""); got != want {
+			t.Errorf("known %v: calls %q, want %q", known, got, want)
+		}
+		if s := r.status(); s.State != "done" {
+			t.Errorf("known %v: status %+v", known, s)
+		}
 	}
 }
 

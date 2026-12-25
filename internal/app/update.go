@@ -226,9 +226,11 @@ func (a *App) installUpdate(ctx context.Context, v UpdateView, st selfupdate.Sta
 	selfupdate.WriteStatus(a.updateStatusFile(), st)
 	a.log.Printf("update: installing version %s", v.Latest)
 	a.updateTried(v.Latest) // first: the package replaces this service
+	install, again := selfupdate.InstallCommands(a.manager(), file)
 	err = selfupdate.Start(selfupdate.Plan{
 		Package: file,
-		Install: selfupdate.InstallCommand(a.manager(), file),
+		Install: install,
+		Again:   again,
 		From:    v.Current,
 		To:      v.Latest,
 		Summary: "http://127.0.0.1:" + a.cfg.Port + "/api/summary",

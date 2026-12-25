@@ -189,15 +189,13 @@ func Build(o Options) ([]byte, error) {
 		return nil, err
 	}
 
-	data := []entry{
-		{name: "./", mode: 0o755},
-		{name: "./usr/", mode: 0o755},
-		{name: "./usr/bin/", mode: 0o755},
-		{name: "./usr/bin/buketmatik", mode: 0o755, data: bin},
-		{name: "./etc/", mode: 0o755},
-		{name: "./etc/init.d/", mode: 0o755},
-		{name: "./etc/init.d/buketmatik", mode: 0o755, data: initData},
-	}
+	data := append(rootFolder(o.Format),
+		entry{name: "./usr/", mode: 0o755},
+		entry{name: "./usr/bin/", mode: 0o755},
+		entry{name: "./usr/bin/buketmatik", mode: 0o755, data: bin},
+		entry{name: "./etc/", mode: 0o755},
+		entry{name: "./etc/init.d/", mode: 0o755},
+		entry{name: "./etc/init.d/buketmatik", mode: 0o755, data: initData})
 	if o.Format == "deb" {
 		// DreamOS starts services with systemd; the init script stays for
 		// the plugin's restart button and forwards to systemctl.
@@ -256,10 +254,8 @@ func Build(o Options) ([]byte, error) {
 		size += int64(len(e.data))
 	}
 	sizeKB := (size + 1023) / 1024
-	control := []entry{
-		{name: "./", mode: 0o755},
-		{name: "./control", mode: 0o644, data: []byte(controlFile(o.Format, o.Version, o.CPU, sizeKB))},
-	}
+	control := append(rootFolder(o.Format),
+		entry{name: "./control", mode: 0o644, data: []byte(controlFile(o.Format, o.Version, o.CPU, sizeKB))})
 	for _, s := range maintainerScripts(o.Format, o.CPU, sizeKB) {
 		control = append(control, entry{name: "./" + s.name, mode: 0o755, data: []byte(s.text)})
 	}
@@ -274,6 +270,16 @@ func Build(o Options) ([]byte, error) {
 	arMember(&ar, "control.tar.gz", tarGz(control, mtime), mtime)
 	arMember(&ar, "data.tar.gz", tarGz(data, mtime), mtime)
 	return ar.Bytes(), nil
+}
+
+// rootFolder is what Debian's archives begin with. OpenEmbedded's do not:
+// opkg 0.6 takes the folder for a file without a name and complains about
+// it at every update.
+func rootFolder(format string) []entry {
+	if format != "deb" {
+		return nil
+	}
+	return []entry{{name: "./", mode: 0o755}}
 }
 
 // stampVersion writes the version into the plugin: after an update it

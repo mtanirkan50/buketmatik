@@ -72,6 +72,16 @@ one_service() {
 	[ $n -eq 1 ] || fail "$n services $1, want 1"
 }
 
+# lists_on_tv: Enigma2's list of lists names ours.
+lists_on_tv() {
+	i=0
+	until grep -q buketmatik /etc/enigma2/bouquets.tv; do
+		i=$((i + 1))
+		[ $i -lt 90 ] || fail "no lists on the TV $1"
+		sleep 1
+	done
+}
+
 # by_hand: what opkg does with a package, in its order.
 by_hand() {
 	control=$(mktemp -d)
@@ -84,7 +94,7 @@ by_hand() {
 install_package() {
 	case "$format" in
 	deb) dpkg -i "$1" ;;
-	opkg) opkg install --force-reinstall "$1" ;;
+	opkg) opkg install "$1" ;;
 	ipk) by_hand "$1" ;;
 	*) fail "unknown format $format" ;;
 	esac
@@ -184,16 +194,16 @@ wait_for "$version"
 one_service "after a restart"
 /etc/init.d/buketmatik status >/dev/null || fail "status"
 
-if have curl; then
-	step "a playlist whose lists reach the TV by themselves"
-	# Without OpenWebif the lists are reloaded by the Enigma2 plugin: it
-	# asks for its tasks all the time.
-	post /api/plugin/poll '{}' | grep -q '"pending":0' || fail "tasks for the plugin before anything was sent"
-	cat >/tmp/list.m3u <<'END'
+step "a playlist whose lists reach the TV by themselves"
+cat >/tmp/list.m3u <<'END'
 #EXTM3U
 #EXTINF:-1 group-title="News",One
 http://127.0.0.1:9/one.ts
 END
+if have curl; then
+	# Without OpenWebif the lists are reloaded by the Enigma2 plugin: it
+	# asks for its tasks all the time.
+	post /api/plugin/poll '{}' | grep -q '"pending":0' || fail "tasks for the plugin before anything was sent"
 	post /api/sources '{"type":"m3u","name":"Test","url":"file:///tmp/list.m3u","auto":{"enabled":true}}' >/dev/null || fail "adding a playlist"
 	task=0
 	i=0
@@ -205,23 +215,34 @@ END
 	done
 	grep -q buketmatik /etc/enigma2/bouquets.tv || fail "no lists on the TV"
 	post /api/plugin/poll "{\"done\":$task}" | grep -q '"pending":0' || fail "the plugin's answer was not taken"
+else
+	# OpenWrt's wget sends no JSON: the playlist comes with a settings file.
+	cat >/etc/buketmatik/config.xml <<'END'
+<config><supplier><name>Test</name><type>m3u</type><m3uurl>file:///tmp/list.m3u</m3uurl><allbouquet>1</allbouquet></supplier></config>
+END
+	lists_on_tv "from a settings file"
 fi
 
 if [ "$format" != ipk ]; then
+	# opkg knows this version already, so it is installed by force. Some
+	# opkg versions then remove the old package first: the lists come back.
 	step "a version that installs itself"
 	dir=$(mktemp -d)
 	file=$dir/${pkg##*/}
 	cp "$pkg" "$file"
 	cp /usr/bin/buketmatik "$dir/updater"
-	command="\"dpkg\",\"-i\""
-	[ "$format" = deb ] || command="\"opkg\",\"install\",\"--force-reinstall\""
+	commands="\"install\":[\"dpkg\",\"-i\",\"$file\"]"
+	[ "$format" = deb ] || commands="\"install\":[\"opkg\",\"install\",\"$file\"],\"again\":[\"opkg\",\"install\",\"--force-reinstall\",\"$file\"]"
 	cat >"$dir/plan.json" <<END
-{"package":"$file","install":[$command,"$file"],"from":"$version","to":"$version","summary":"$base/api/summary",
+{"package":"$file",$commands,"from":"$version","to":"$version","summary":"$base/api/summary",
  "status":"/etc/buketmatik/update.json","binary":"/usr/bin/buketmatik","init":"/etc/init.d/buketmatik","dir":"$dir"}
 END
+	echo "# from before" >>$extensions/BuketMatik/version.py
 	"$dir/updater" -apply-update "$dir/plan.json" || fail "the update did not install itself"
 	grep -q '"state":"done"' /etc/buketmatik/update.json || fail "update: $(cat /etc/buketmatik/update.json)"
+	if grep -q "from before" $extensions/BuketMatik/version.py; then fail "the update installed nothing"; fi
 	one_service "after a self-update"
+	lists_on_tv "after a self-update"
 fi
 
 step "stop"

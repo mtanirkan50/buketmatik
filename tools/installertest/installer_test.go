@@ -129,6 +129,7 @@ esac
 
 // unpack puts the program in place, as another file than the one before.
 // FAKE_FAIL=other: an error all the same, about another package.
+// FAKE_KNOWN: opkg's database names the version already.
 const unpack = `[ "${FAKE_FAIL:-other}" = other ] || exit 1
 	[ ! -e "$FAKE_ROOT/etc/buketmatik/config.xml" ] || echo "first start with $(cat "$FAKE_ROOT/etc/buketmatik/config.xml")" >> "$FAKELOG"
 	mkdir -p "$FAKE_ROOT/etc/buketmatik"
@@ -144,6 +145,10 @@ var fakes = map[string]string{
 	"opkg": `case "$1" in
 install)
 	for file; do :; done
+	case "$FAKE_KNOWN $*" in
+	*force-reinstall* | " "*) ;;
+	*) echo "Package enigma2-plugin-extensions-buketmatik (1.1.0) installed in root is up to date."; exit 0 ;;
+	esac
 	` + unpack + `
 	;;
 esac`,
@@ -316,7 +321,7 @@ func TestInstallPicksThePackage(t *testing.T) {
 					t.Errorf("not downloaded with %s from the latest release: %q", downloader, calls)
 				}
 				if strings.HasSuffix(tt.want, ".ipk") {
-					if !called(calls, "opkg update", "") || !called(calls, "opkg install --force-reinstall ", "/"+tt.want) {
+					if !called(calls, "opkg update", "") || !called(calls, "opkg install ", "/"+tt.want) || called(calls, "opkg install --force-reinstall", "") {
 						t.Errorf("opkg calls: %q", calls)
 					}
 				} else if !called(calls, "dpkg -i ", "/"+tt.want) || called(calls, "apt-get", "") {
@@ -590,8 +595,15 @@ func TestReport(t *testing.T) {
 	if err != nil || !strings.Contains(out, "BuketMatik 1.0.1 is installed") || !strings.Contains(out, "http://192.168.1.50:8088") {
 		t.Errorf("%v\n%s", err, out)
 	}
-	if !called(calls, "opkg install --force-reinstall --force-downgrade ", ".ipk") {
+	if !called(calls, "opkg install --force-downgrade ", ".ipk") {
 		t.Errorf("an older version on request: %q", calls)
+	}
+	// The release that is installed already: put in place once more.
+	r.env = []string{"FAKE_KNOWN=1"}
+	os.Remove(filepath.Join(r.root, "installed"))
+	out, calls, err = r.run()
+	if err != nil || r.installed() == "" || !called(calls, "opkg install --force-reinstall ", ".ipk") {
+		t.Errorf("the same version again: %v %q\n%s", err, calls, out)
 	}
 }
 
